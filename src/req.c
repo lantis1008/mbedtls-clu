@@ -674,7 +674,6 @@ usage:
     /*
      * 0. Seed the PRNG
      */
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Seeding the random number generator...");
     if ((ret = clu_rng_seed(&rng, pers)) != 0) {
     	goto exit;
     }
