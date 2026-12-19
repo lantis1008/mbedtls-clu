@@ -65,10 +65,7 @@ int dhparam_main(void)
 /*
  * For historical reasons dhparam has always offered G = 2, 3 or 5, with 2 being the default
  */
-#define GENERATOR "2"
-
-#define OUTPUT_FORMAT_PEM 0
-#define OUTPUT_FORMAT_DER 1
+#define DFL_GENERATOR 2
 
 int mbedtls_dhm_params_write_der(mbedtls_mpi* G, mbedtls_mpi* P, unsigned char *buf, size_t size)
 {
@@ -130,7 +127,7 @@ int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_for
 {
 	int ret;
 	dhm_params params = { G, P };
-	int format = (output_format == OUTPUT_FORMAT_PEM ? FORMAT_PEM : FORMAT_DER);
+	int format = output_format;
 	unsigned char* buf;
 	unsigned char* der;
 	size_t len;
@@ -179,106 +176,59 @@ int dhparam_main(int argc, char** argv, int argi)
     clu_rng rng;
     const char* pers = "dhparam";
     int nbits = DFL_BITS;
-    int i;
-    char *p;
-	char* outfile = NULL;
-	char* gstr = NULL;
-	int output_format = OUTPUT_FORMAT_PEM;
+	const char* outfile = NULL;
+	int generator = DFL_GENERATOR;
+	int output_format = FORMAT_PEM;
 	int noout = 0;
 	int text = 0;
-	char* infile = NULL;
+	const char* infile = NULL;
 	int check = 0;
 	int nbits_given = 0;
 
 	mbedtls_mpi_init(&G); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
     clu_rng_init(&rng);
 	
-	if(argc < 3)
+	const char* nbits_arg = NULL;
+	const clu_opt opts[] = {
+		{ "-in",      CLU_OPT_STR,    &infile,        0, NULL },
+		{ "-out",     CLU_OPT_STR,    &outfile,       0, NULL },
+		{ "-outform", CLU_OPT_FORMAT, &output_format, 0, NULL },
+		{ "-check",   CLU_OPT_FLAG,   &check,         1, NULL },
+		{ "-text",    CLU_OPT_FLAG,   &text,          1, NULL },
+		{ "-noout",   CLU_OPT_FLAG,   &noout,         1, NULL },
+		{ "-2",       CLU_OPT_FLAG,   &generator,     2, NULL },
+		{ "-3",       CLU_OPT_FLAG,   &generator,     3, NULL },
+		{ "-5",       CLU_OPT_FLAG,   &generator,     5, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "dhparam", opts, NULL, NULL, &nbits_arg, 1, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
-		goto exit;
-	}
-	
-	for(i = argi; i < argc; i++)
-	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
-		{
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
 			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-noout") == 0 && i + 1 < argc)
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
+	}
+	if(nbits_arg != NULL)
+	{
+		char* endp;
+		long n = strtol(nbits_arg, &endp, 10);
+		if(*endp != '\0' || n <= 0 || n > MBEDTLS_MPI_MAX_BITS)
 		{
-			// because why the f*ck not...
-			noout = 1;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "dhparam: Invalid number of bits: %s\n", nbits_arg);
+			goto exit;
 		}
-		else if(strcmp(p,"-text") == 0 && i + 1 < argc)
-		{
-			text = 1;
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the filepath. Advance i
-			i += 1;
-			outfile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the output format. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"PEM") == 0)
-			{
-				output_format = OUTPUT_FORMAT_PEM;
-			}
-			else if(strcmp(p,"DER") == 0)
-			{
-				output_format = OUTPUT_FORMAT_DER;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-2") == 0)
-		{
-			gstr = xstrdup("2");
-		}
-		else if(strcmp(p,"-3") == 0)
-		{
-			gstr = xstrdup("3");
-		}
-		else if(strcmp(p,"-5") == 0)
-		{
-			gstr = xstrdup("5");
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the filepath. Advance i
-			i += 1;
-			infile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-check") == 0)
-		{
-			check = 1;
-		}
-		else if(i == argc - 1)
-		{
-			// last arg should be bits (optional) if it has not already been handled
-			nbits = atoi(p);
-			if(nbits < 0 || nbits > MBEDTLS_MPI_MAX_BITS)
-			{
-				goto usage;
-			}
-			nbits_given = 1;
-		}
+		nbits = (int)n;
+		nbits_given = 1;
 	}
 
 	if(outfile == NULL && !noout && !check)
 	{
-		goto usage;
+		clu_usage(USAGE, 0);
+		goto exit;
 	}
 	
 	if(noout)
@@ -286,17 +236,12 @@ usage:
 		text = 0;
 	}
 	
-	if(gstr == NULL)
-	{
-		gstr = xstrdup(GENERATOR);
-	}
-	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"out: %s\n", outfile);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"outform: %s\n", (output_format == OUTPUT_FORMAT_PEM ? "PEM" : "DER"));
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"outform: %s\n", (output_format == FORMAT_PEM ? "PEM" : "DER"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"noout: %d\n", noout);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"text: %d\n", text);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"bits: %d\n", nbits);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"generator: %s\n", gstr);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"generator: %d\n", generator);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"infile: %s\n", infile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"check: %d\n", check);
 	
@@ -337,8 +282,8 @@ usage:
 		}
 
 		// Set generator value
-		if ((ret = mbedtls_mpi_read_string(&G, 10, gstr)) != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_read_string returned %d\n", ret);
+		if ((ret = mbedtls_mpi_lset(&G, generator)) != 0) {
+			clu_err(ret, "Setting the generator");
 			goto exit;
 		}
 
