@@ -57,12 +57,10 @@ int x509_main(int argc, char** argv, int argi)
     int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
     char buf[1024];
-    int i;
-    char *p;
     mbedtls_x509_crt crt;
 
 	int text = 0;
-	char* crtfile_in = NULL;
+	const char* crtfile_in = NULL;
 	int noout = 1;
 	int serial = 0;
 	
@@ -73,52 +71,29 @@ int x509_main(int argc, char** argv, int argi)
 	mbedtls_x509_crt_init(&crt);
 	
 	
-	if(argc < 2)
+	// Printing the certificate itself is unsupported, so -noout is the default
+	const clu_opt opts[] = {
+		{ "-in",     CLU_OPT_STR,  &crtfile_in, 0, NULL },
+		{ "-text",   CLU_OPT_FLAG, &text,       1, NULL },
+		{ "-noout",  CLU_OPT_FLAG, &noout,      1, NULL },
+		{ "-serial", CLU_OPT_FLAG, &serial,     1, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "x509", opts, NULL, NULL, NULL, 0, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
-		goto exit;
-	}
-	
-	for(i = argi; i < argc; i++)
-	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
-		{
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
 			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-text") == 0)
-		{
-			text = 1;
-		}
-		else if(strcmp(p,"-noout") == 0)
-		{
-			// Normally prints out the cert in PEM format, currently unsupported, so noout is default
-			noout = 1;
-		}
-		else if(strcmp(p,"-serial") == 0)
-		{
-			serial = 1;
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the cert file. Advance i
-			i += 1;
-			p = argv[i];
-			crtfile_in = xstrdup(p);
-		}
-		else
-		{
-			// unknown param
-			goto usage;
-		}
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
 	}
-	
 	if(crtfile_in == NULL)
 	{
-		goto usage;
+		clu_usage(USAGE, 0);
+		goto exit;
 	}
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: crtfile_in: %s\n", crtfile_in);
