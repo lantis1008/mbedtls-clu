@@ -119,7 +119,7 @@ usage:
 			// argv[i+1] should be the cert file. Advance i
 			i += 1;
 			p = argv[i];
-			crtfile_in = strdup(p);
+			crtfile_in = xstrdup(p);
 		}
 		else
 		{

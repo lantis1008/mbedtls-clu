@@ -154,7 +154,7 @@ static int legacy_bytes_to_key(mbedtls_md_type_t md_type,
 	}
 	digest_len = mbedtls_md_get_size(md_info);
 
-	input = malloc(digest_len + pw_len + salt_len);
+	input = xmalloc(digest_len + pw_len + salt_len);
 	if(input == NULL)
 	{
 		return -1;
@@ -232,7 +232,7 @@ static int enc_read_all(FILE* f, unsigned char** out, size_t* out_len)
 {
 	size_t cap = CHUNK_SIZE;
 	size_t len = 0;
-	unsigned char* buf = malloc(cap);
+	unsigned char* buf = xmalloc(cap);
 	unsigned char* tmp;
 	size_t n;
 
@@ -270,7 +270,7 @@ static void write_base64(FILE* fout, const unsigned char* src, size_t src_len, i
 	unsigned char* b64buf;
 
 	mbedtls_base64_encode(NULL, 0, &need, src, src_len);
-	b64buf = malloc(need > 0 ? need : 1);
+	b64buf = xmalloc(need > 0 ? need : 1);
 	mbedtls_base64_encode(b64buf, need, &b64len, src, src_len);
 
 	if(singleline)
@@ -423,18 +423,18 @@ usage:
 		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			infile = strdup(argv[i]);
+			infile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			outfile = strdup(argv[i]);
+			outfile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-k") == 0 && i + 1 < argc)
 		{
 			i += 1;
 			free(passphrase);
-			passphrase = strdup(argv[i]);
+			passphrase = xstrdup(argv[i]);
 			have_passphrase = 1;
 		}
 		else if(strcmp(p,"-kfile") == 0 && i + 1 < argc)
@@ -449,7 +449,7 @@ usage:
 			if (fgets(linebuf, sizeof(linebuf), kf) != NULL) {
 				linebuf[strcspn(linebuf, "\r\n")] = '\0';
 				free(passphrase);
-				passphrase = strdup(linebuf);
+				passphrase = xstrdup(linebuf);
 				have_passphrase = 1;
 			}
 			fclose(kf);
@@ -461,7 +461,7 @@ usage:
 			if(strncmp(p,"pass:",5) == 0)
 			{
 				free(passphrase);
-				passphrase = strdup(p+5);
+				passphrase = xstrdup(p+5);
 				have_passphrase = 1;
 			}
 			else if(strncmp(p,"file:",5) == 0)
@@ -475,7 +475,7 @@ usage:
 				if (fgets(linebuf, sizeof(linebuf), kf) != NULL) {
 					linebuf[strcspn(linebuf, "\r\n")] = '\0';
 					free(passphrase);
-					passphrase = strdup(linebuf);
+					passphrase = xstrdup(linebuf);
 					have_passphrase = 1;
 				}
 				fclose(kf);
@@ -488,22 +488,22 @@ usage:
 		else if(strcmp(p,"-K") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			K_hex = strdup(argv[i]);
+			K_hex = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-S") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			S_hex = strdup(argv[i]);
+			S_hex = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-iv") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			iv_hex = strdup(argv[i]);
+			iv_hex = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-md") == 0 && i + 1 < argc)
 		{
 			i += 1;
-			md_name = strdup(argv[i]);
+			md_name = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-iter") == 0 && i + 1 < argc)
 		{
@@ -554,9 +554,9 @@ usage:
 
 	if(md_name != NULL)
 	{
-		char* mdup = strdup(md_name);
+		char* mdup = xstrdup(md_name);
 		const mbedtls_md_info_t* md_info;
-		to_uppercase(mdup);
+		clu_str_upper(mdup);
 		md_info = mbedtls_md_info_from_string(mdup);
 		free(mdup);
 		if(md_info == NULL)
@@ -680,7 +680,7 @@ usage:
 			{
 				size_t need = 0;
 				mbedtls_base64_decode(NULL, 0, &need, filebuf, filebuf_len);
-				databuf = malloc(need > 0 ? need : 1);
+				databuf = xmalloc(need > 0 ? need : 1);
 				if (mbedtls_base64_decode(databuf, need, &databuf_len, filebuf, filebuf_len) != 0) {
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Invalid base64 input\n");
 					free(filebuf);
@@ -765,7 +765,7 @@ usage:
 			}
 
 			result_cap = plainbuf_len + block_len + block_len;
-			result = malloc(result_cap > 0 ? result_cap : 1);
+			result = xmalloc(result_cap > 0 ? result_cap : 1);
 			if ((ret = mbedtls_cipher_update(&cipher_ctx, plainbuf, plainbuf_len, result, &olen)) != 0) {
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"%s\n", do_decrypt ? "bad decrypt" : "bad encrypt");
 				free(result); free(databuf); goto exit;
@@ -779,7 +779,7 @@ usage:
 
 			if(!do_decrypt)
 			{
-				unsigned char* withheader = malloc(SALT_MAGIC_LEN + salt_len + result_len);
+				unsigned char* withheader = xmalloc(SALT_MAGIC_LEN + salt_len + result_len);
 				size_t wh_len = 0;
 				if(salt_len > 0)
 				{

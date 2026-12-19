@@ -196,7 +196,7 @@ static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* headi
 	{
 		// Need to prepend leading 0x04 byte
 		mbedtls_printf("%s:","04");
-		u = strdup(s);
+		u = xstrdup(s);
 		strcat(u,t);
 	}
 	else
@@ -510,7 +510,7 @@ usage:
 		{
 			// argv[i+1] should be the filepath. Advance i
 			i += 1;
-			outfile = strdup(argv[i]);
+			outfile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
 		{

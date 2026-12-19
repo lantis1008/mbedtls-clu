@@ -51,12 +51,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <unistd.h>
 
-#include "erics_tools.h"
-#define malloc safe_malloc
-#define strdup safe_strdup
+#include "util.h"
 
 #ifdef OPENSSL_ENV_CONF_COMPAT
 /*

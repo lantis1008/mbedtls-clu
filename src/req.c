@@ -183,7 +183,7 @@ int write_certificate_request(mbedtls_x509write_csr *req, int format, const char
 static char* convert_openssl_subj_to_mbedtls_subj(const char* subj)
 {
 	size_t len = strlen(subj);
-	char* out = malloc(2 * len + 1);
+	char* out = xmalloc(2 * len + 1);
 	size_t o = 0;
 	int have_field = 0;
 	size_t i = 1; // skip the leading '/'
@@ -353,7 +353,7 @@ usage:
 			// argv[i+1] should be the CSR file. Advance i
 			i += 1;
 			p = argv[i];
-			csr_infile = strdup(p);
+			csr_infile = xstrdup(p);
 		}
 		else if(strcmp(p,"-x509") == 0)
 		{
@@ -373,21 +373,21 @@ usage:
 			// argv[i+1] should be the number of days. Advance i
 			i += 1;
 			p = argv[i];
-			daysin = strdup(p);
+			daysin = xstrdup(p);
 		}
 		else if(strcmp(p,"-set_serial") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the serial number. Advance i
 			i += 1;
 			p = argv[i];
-			serialin = strdup(p);
+			serialin = xstrdup(p);
 		}
 		else if(strcmp(p,"-config") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the config path. Advance i
 			i += 1;
 			p = argv[i];
-			conffilein = strdup(p);
+			conffilein = xstrdup(p);
 		}
 		else if(strcmp(p,"-subj") == 0 && i + 1 < argc)
 		{
@@ -407,7 +407,7 @@ usage:
 			else
 			{
 				// mbedtls-native "type=value,type=value" syntax
-				subject_name = strdup(p);
+				subject_name = xstrdup(p);
 			}
 		}
 		else if(strcmp(p,"-key") == 0 && i + 1 < argc)
@@ -415,7 +415,7 @@ usage:
 			// argv[i+1] should be the key file. Advance i
 			i += 1;
 			p = argv[i];
-			key_filein = strdup(p);
+			key_filein = xstrdup(p);
 			if(newkey)
 			{
 				// Can't supply a key and ask for a new one
@@ -427,7 +427,7 @@ usage:
 			// argv[i+1] should be the keyopts (similar options to pkeyopt). Advance i
 			i += 1;
 			p = argv[i];
-			newkey_optsin = strdup(p);
+			newkey_optsin = xstrdup(p);
 			newkey = 1;
 			if(key_filein != NULL)
 			{
@@ -440,14 +440,14 @@ usage:
 			// argv[i+1] should be the outfile. Advance i
 			i += 1;
 			p = argv[i];
-			newkey_outfile = strdup(p);
+			newkey_outfile = xstrdup(p);
 		}
 		else if(strcmp(p,"-passin") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the key password. Advance i
 			i += 1;
 			p = argv[i];
-			key_passin = strdup(p);
+			key_passin = xstrdup(p);
 		}
 		else if(strcmp(p,"-text") == 0 )
 		{
@@ -457,7 +457,7 @@ usage:
 		{
 			// argv[i+1] should be the filepath. Advance i
 			i += 1;
-			outfile = strdup(argv[i]);
+			outfile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
 		{
@@ -487,17 +487,17 @@ usage:
 			// Advance past the "-" and give it a go
 			if(md_alg_in == NULL)
 			{
-				char* md = strdup(p+1);
+				char* md = xstrdup(p+1);
 				const mbedtls_md_info_t* md_info;
 				// Compatibility with openssl-util lowercase digests
-				to_uppercase(md);
+				clu_str_upper(md);
 				
 				md_info = mbedtls_md_info_from_string(md);
 				if (md_info == NULL) {
 					mbedtls_printf("Invalid digest provided: %s\n", p);
 					goto usage;
 				}
-				md_alg_in = strdup(p+1);
+				md_alg_in = xstrdup(p+1);
 			}
 			else
 			{
@@ -597,10 +597,10 @@ usage:
 	// Now check md is valid
 	if(md_alg_in != NULL)
 	{
-		char* md = strdup(md_alg_in);
+		char* md = xstrdup(md_alg_in);
 		const mbedtls_md_info_t* md_info;
 		// Compatibility with openssl-util lowercase digests
-		to_uppercase(md);
+		clu_str_upper(md);
 		
 		md_info = mbedtls_md_info_from_string(md);
 		if (md_info == NULL) {
@@ -623,37 +623,30 @@ usage:
 	else if(subject_name == NULL && req_params.default_commonname != NULL)
 	{
 		// Config file had some values, let's string them together
-		char* tmpstr = NULL;
-		subject_name = dynamic_strcat(2,"CN=",req_params.default_commonname);
+		subject_name = clu_strcat(2,"CN=",req_params.default_commonname);
 		if(req_params.default_email != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",emailAddress=",req_params.default_email);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",emailAddress=", req_params.default_email);
 		}
 		if(req_params.default_org != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",O=",req_params.default_org);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",O=", req_params.default_org);
 		}
 		if(req_params.default_orgunit != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",OU=",req_params.default_orgunit);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",OU=", req_params.default_orgunit);
 		}
 		if(req_params.default_locality != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",L=",req_params.default_locality);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",L=", req_params.default_locality);
 		}
 		if(req_params.default_state != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",ST=",req_params.default_state);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",ST=", req_params.default_state);
 		}
 		if(req_params.default_country != NULL)
 		{
-			tmpstr = dynamic_strcat(2,",C=",req_params.default_country);
-			subject_name = dcat_and_free(&subject_name,&tmpstr,1,1);
+			clu_strappend(&subject_name, ",C=", req_params.default_country);
 		}
 	}
 	
@@ -729,13 +722,13 @@ usage:
 		{
 			int tmpkeysize;
 			//rsa:bits
-			algorithm = strdup("rsa");
+			algorithm = xstrdup("rsa");
 			tmpkeysize = atoi(q);
 			if(tmpkeysize < 1024 || tmpkeysize > MBEDTLS_MPI_MAX_BITS)
 			{
 				goto usage;
 			}
-			rsa_keysize = strdup(q);
+			rsa_keysize = xstrdup(q);
 		}
 		else
 		{
@@ -743,14 +736,14 @@ usage:
 			goto usage;
 		}
 		
-		char** genpkey_args = (char**)malloc(7*sizeof(char*));
-		genpkey_args[0] = strdup("genpkey");
-		genpkey_args[1] = strdup("-algorithm");
-		genpkey_args[2] = strdup(algorithm);
-		genpkey_args[3] = strdup("-pkeyopt");
-		genpkey_args[4] = dynamic_strcat(2,"rsa_keygen_bits:",rsa_keysize);
-		genpkey_args[5] = strdup("-out");
-		genpkey_args[6] = strdup(newkey_outfile);
+		char** genpkey_args = (char**)xmalloc(7*sizeof(char*));
+		genpkey_args[0] = xstrdup("genpkey");
+		genpkey_args[1] = xstrdup("-algorithm");
+		genpkey_args[2] = xstrdup(algorithm);
+		genpkey_args[3] = xstrdup("-pkeyopt");
+		genpkey_args[4] = clu_strcat(2,"rsa_keygen_bits:",rsa_keysize);
+		genpkey_args[5] = xstrdup("-out");
+		genpkey_args[6] = xstrdup(newkey_outfile);
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling genpkey internally\n");
 		genpkey_main(7,genpkey_args,1);
 		
@@ -890,7 +883,7 @@ usage:
 		}*/
 		else
 		{
-			//serialval = strdup(DFL_SERIAL);
+			//serialval = xstrdup(DFL_SERIAL);
 			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &ctr_drbg);
 			//mbedtls_mpi_write_file("serial: ", &serial, 16, NULL);
 		}
@@ -935,7 +928,7 @@ usage:
 		}
 
 		free(subject_name);
-		subject_name = (char*)malloc(MBEDTLS_X509_MAX_DN_NAME_SIZE*sizeof(char));
+		subject_name = (char*)xmalloc(MBEDTLS_X509_MAX_DN_NAME_SIZE*sizeof(char));
 		ret = mbedtls_x509_dn_gets(subject_name, MBEDTLS_X509_MAX_DN_NAME_SIZE,
 								   &csr.subject);
 		if (ret < 0) {
@@ -1059,16 +1052,16 @@ usage:
 				char* line = req_params.basic_contraints;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
+					char* line_piece = clu_trim(line_pieces[i]);
 					if(strstr(line_piece, "CA:") != NULL)
 					{
 						// Found CA constraint
-						char* tmp = strdup(line_piece+3);
-						to_lowercase(tmp);
+						char* tmp = xstrdup(line_piece+3);
+						clu_str_lower(tmp);
 						if(strcmp(tmp,"true") == 0)
 						{
 							is_ca = 1;
@@ -1082,13 +1075,13 @@ usage:
 					else if(strstr(line_piece, "pathlen:") != NULL)
 					{
 						// Found path length constraint
-						char* tmp = strdup(line_piece+8);
+						char* tmp = xstrdup(line_piece+8);
 						max_pathlen = atoi(tmp);
 						free(tmp);
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				ret = mbedtls_x509write_crt_set_basic_constraints(&crt, is_ca, max_pathlen);
 				if (ret != 0) {
@@ -1108,12 +1101,12 @@ usage:
 				char* line = req_params.subject_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "hash") == 0)
 					{
 						setExt = 1;
@@ -1124,7 +1117,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				if(setExt)
 				{
@@ -1150,12 +1143,12 @@ usage:
 				char* line = req_params.authority_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strstr(line_piece, "keyid") != NULL)
 					{
 						setExt = 1;
@@ -1171,7 +1164,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				if(setExt)
 				{
@@ -1197,12 +1190,12 @@ usage:
 				char* line = req_params.key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "digitalsignature") == 0)
 					{
 						key_usage |= MBEDTLS_X509_KU_DIGITAL_SIGNATURE;
@@ -1233,7 +1226,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Key Usage extension ...");
 				fflush(stdout);
@@ -1254,12 +1247,12 @@ usage:
 				char* line = req_params.ns_cert_type;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "client") == 0)
 					{
 						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_SSL_CLIENT;
@@ -1290,7 +1283,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the NS Cert Type extension ...");
 				fflush(stdout);

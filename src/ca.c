@@ -146,8 +146,8 @@ int write_database_attr_old_new(char* databasefile, ca_db* ca_database)
 	int ret = 0;
 	FILE* fout = NULL;
 	// Write the database attr files. Currently old == new
-	char* attrout = dynamic_strcat(2,databasefile,".attr");
-	char* oldout = dynamic_strcat(2,attrout,".old");
+	char* attrout = clu_strcat(2,databasefile,".attr");
+	char* oldout = clu_strcat(2,attrout,".old");
 	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Moving %s to %s\n",attrout,oldout);
 	if((ret = rename(attrout,oldout)) != 0)
 	{
@@ -175,7 +175,7 @@ int write_database_old_new(char* databasefile, ca_db* ca_database, unsigned long
 {
 	int ret = 0;
 	FILE* fout = NULL;
-	char* oldout = dynamic_strcat(2,databasefile,".old");
+	char* oldout = clu_strcat(2,databasefile,".old");
 	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Database read from file. Updating...\n");
 	// Move the current database to the index.old file
 	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Moving %s to %s\n",databasefile,oldout);
@@ -366,7 +366,7 @@ usage:
 			// argv[i+1] should be the input cert request. Advance i
 			i += 1;
 			p = argv[i];
-			csr_infile = strdup(p);
+			csr_infile = xstrdup(p);
 		}
 		else if(strcmp(p,"-inform") == 0 && i + 1 < argc)
 		{
@@ -390,14 +390,14 @@ usage:
 		{
 			// argv[i+1] should be the filepath. Advance i
 			i += 1;
-			outfile = strdup(argv[i]);
+			outfile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-config") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the config path. Advance i
 			i += 1;
 			p = argv[i];
-			conffilein = strdup(p);
+			conffilein = xstrdup(p);
 		}
 		else if(strcmp(p,"-name") == 0 && i + 1 < argc)
 		{
@@ -411,7 +411,7 @@ usage:
 				// -section is an alias for -name. Don't let people use both
 				goto usage;
 			}
-			ca_section_name = strdup(p);
+			ca_section_name = xstrdup(p);
 		}
 		else if(strcmp(p,"-section") == 0 && i + 1 < argc)
 		{
@@ -425,7 +425,7 @@ usage:
 				// -name is an alias for -section. Don't let people use both
 				goto usage;
 			}
-			ca_section_name = strdup(p);
+			ca_section_name = xstrdup(p);
 		}
 		else if(strcmp(p,"-policy") == 0 && i + 1 < argc)
 		{
@@ -434,7 +434,7 @@ usage:
 			// argv[i+1] should be the section name for CA policy. Advance i
 			i += 1;
 			p = argv[i];
-			ca_policy_section_name = strdup(p);
+			ca_policy_section_name = xstrdup(p);
 		}
 		else if(strcmp(p,"-startdate") == 0 && i + 1 < argc)
 		{
@@ -446,7 +446,7 @@ usage:
 				// Use both startdate + enddate OR days, not both
 				goto usage;
 			}
-			startdate_in = strdup(p);
+			startdate_in = xstrdup(p);
 		}
 		else if(strcmp(p,"-enddate") == 0 && i + 1 < argc)
 		{
@@ -458,7 +458,7 @@ usage:
 				// Use both startdate + enddate OR days, not both
 				goto usage;
 			}
-			enddate_in = strdup(p);
+			enddate_in = xstrdup(p);
 		}
 		else if(strcmp(p,"-days") == 0 && i + 1 < argc)
 		{
@@ -470,35 +470,35 @@ usage:
 				// Use both startdate + enddate OR days, not both
 				goto usage;
 			}
-			daysin = strdup(p);
+			daysin = xstrdup(p);
 		}
 		else if(strcmp(p,"-md") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the algorithm. Advance i
 			i += 1;
 			p = argv[i];
-			md_alg_in = strdup(p);
+			md_alg_in = xstrdup(p);
 		}
 		else if(strcmp(p,"-keyfile") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the key file. Advance i
 			i += 1;
 			p = argv[i];
-			key_filein = strdup(p);
+			key_filein = xstrdup(p);
 		}
 		else if(strcmp(p,"-passin") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the key password. Advance i
 			i += 1;
 			p = argv[i];
-			key_passin = strdup(p);
+			key_passin = xstrdup(p);
 		}
 		else if(strcmp(p,"-cert") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the CA cert file. Advance i
 			i += 1;
 			p = argv[i];
-			cacrt_filein = strdup(p);
+			cacrt_filein = xstrdup(p);
 		}
 		else if(strcmp(p,"-revoke") == 0 && i + 1 < argc)
 		{
@@ -510,7 +510,7 @@ usage:
 			}
 			i += 1;
 			p = argv[i];
-			crtrevoke_in = strdup(p);
+			crtrevoke_in = xstrdup(p);
 		}
 		else if(strcmp(p,"-gencrl") == 0)
 		{
@@ -526,14 +526,14 @@ usage:
 			// argv[i+1] should be the crl days. Advance i
 			i += 1;
 			p = argv[i];
-			crldays_in = strdup(p);
+			crldays_in = xstrdup(p);
 		}
 		else if(strcmp(p,"-extfile") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the x509 extension file to parse. Advance i
 			i += 1;
 			p = argv[i];
-			extfile_in = strdup(p);
+			extfile_in = xstrdup(p);
 		}
 		else if(i == argc - 1)
 		{
@@ -543,7 +543,7 @@ usage:
 				// Can't have both -in and the file specified as a parameters
 				goto usage;
 			}
-			csr_infile = strdup(p);
+			csr_infile = xstrdup(p);
 		}
 		else
 		{
@@ -681,10 +681,10 @@ usage:
 	// Now check md is valid
 	if(md_alg_in != NULL)
 	{
-		char* md = strdup(md_alg_in);
+		char* md = xstrdup(md_alg_in);
 		const mbedtls_md_info_t* md_info;
 		// Compatibility with openssl-util lowercase digests
-		to_uppercase(md);
+		clu_str_upper(md);
 		
 		md_info = mbedtls_md_info_from_string(md);
 		if (md_info == NULL) {
@@ -709,61 +709,61 @@ usage:
 	if(ca_params.database != NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Reading the CA database...");
-		char* databaseattr = dynamic_strcat(2,ca_params.database,".attr");
+		char* databaseattr = clu_strcat(2,ca_params.database,".attr");
 		char** filecontents = NULL;
 		ca_database_count = 0;
 		
 		// Read the database
-		filecontents = get_file_lines(ca_params.database, &ca_database_count);
+		filecontents = clu_read_lines(ca_params.database, &ca_database_count);
 		
 		if(filecontents == NULL)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  get_file_lines Database file %s could not be read\n",ca_params.database);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database file %s could not be read\n",ca_params.database);
 			goto exit;
 		}
 		
-		ca_database.ca_database_entries = malloc(ca_database_count * sizeof(ca_db_entry));
+		ca_database.ca_database_entries = xmalloc(ca_database_count * sizeof(ca_db_entry));
 		ca_database.unique_subject = NULL;
 		for(unsigned long x = 0; x < ca_database_count; x++)
 		{
 			char* line = filecontents[x];
 			unsigned long num_line_pieces;
 			char* separators = "\t";
-			char** line_pieces = split_on_separators(line, separators, 1, 6, 0, &num_line_pieces);
+			char** line_pieces = clu_split(line, separators, 6, &num_line_pieces);
 			if(num_line_pieces >= 5)
 			{
 				char* trimmed = NULL;
-				trimmed = trim_flanking_whitespace(line_pieces[0]);
-				ca_database.ca_database_entries[x].status = strdup(trimmed);
-				trimmed = trim_flanking_whitespace(line_pieces[1]);
-				ca_database.ca_database_entries[x].expiration_date = strdup(trimmed);
+				trimmed = clu_trim(line_pieces[0]);
+				ca_database.ca_database_entries[x].status = xstrdup(trimmed);
+				trimmed = clu_trim(line_pieces[1]);
+				ca_database.ca_database_entries[x].expiration_date = xstrdup(trimmed);
 				if(num_line_pieces == 5)
 				{
 					ca_database.ca_database_entries[x].revocation_date = NULL;
-					trimmed = trim_flanking_whitespace(line_pieces[2]);
-					ca_database.ca_database_entries[x].serial = strdup(trimmed);
-					trimmed = trim_flanking_whitespace(line_pieces[3]);
-					ca_database.ca_database_entries[x].filename = strdup(trimmed);
-					trimmed = trim_flanking_whitespace(line_pieces[4]);
-					ca_database.ca_database_entries[x].dn = strdup(trimmed);
+					trimmed = clu_trim(line_pieces[2]);
+					ca_database.ca_database_entries[x].serial = xstrdup(trimmed);
+					trimmed = clu_trim(line_pieces[3]);
+					ca_database.ca_database_entries[x].filename = xstrdup(trimmed);
+					trimmed = clu_trim(line_pieces[4]);
+					ca_database.ca_database_entries[x].dn = xstrdup(trimmed);
 				}
 				else
 				{
-					trimmed = trim_flanking_whitespace(line_pieces[2]);
-					ca_database.ca_database_entries[x].revocation_date = strdup(trimmed);
-					trimmed = trim_flanking_whitespace(line_pieces[3]);
-					ca_database.ca_database_entries[x].serial = strdup(trimmed);
-					trimmed = trim_flanking_whitespace(line_pieces[4]);
-					ca_database.ca_database_entries[x].filename = strdup(trimmed);
-					trimmed = trim_flanking_whitespace(line_pieces[5]);
-					ca_database.ca_database_entries[x].dn = strdup(trimmed);
+					trimmed = clu_trim(line_pieces[2]);
+					ca_database.ca_database_entries[x].revocation_date = xstrdup(trimmed);
+					trimmed = clu_trim(line_pieces[3]);
+					ca_database.ca_database_entries[x].serial = xstrdup(trimmed);
+					trimmed = clu_trim(line_pieces[4]);
+					ca_database.ca_database_entries[x].filename = xstrdup(trimmed);
+					trimmed = clu_trim(line_pieces[5]);
+					ca_database.ca_database_entries[x].dn = xstrdup(trimmed);
 				}
 			}
 			
-			free_null_terminated_string_array(line_pieces);
+			clu_strv_free(line_pieces);
 		}
 		
-		free_null_terminated_string_array(filecontents);
+		clu_strv_free(filecontents);
 		
 		// Print the DB for debugging purposes
 		for(unsigned long x = 0; x < ca_database_count; x++)
@@ -779,29 +779,29 @@ usage:
 		// Read the attr file
 		filecontents = NULL;
 		unsigned long lines_read = 0;
-		filecontents = get_file_lines(databaseattr, &lines_read);
+		filecontents = clu_read_lines(databaseattr, &lines_read);
 		
 		if(filecontents == NULL)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  get_file_lines Database attr file %s could not be read\n",databaseattr);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database attr file %s could not be read\n",databaseattr);
 			goto exit;
 		}
 		
-		char* line = strdup(filecontents[0]);
+		char* line = xstrdup(filecontents[0]);
 		if((q = strchr(line,'=')) != NULL)
 		{
 			*q++ = '\0';
-			char* trimmed = trim_flanking_whitespace(line);
+			char* trimmed = clu_trim(line);
 			if(strcmp(trimmed,"unique_subject") == 0)
 			{
-				trimmed = trim_flanking_whitespace(q);
-				to_lowercase(trimmed);
-				ca_database.unique_subject = strdup(trimmed);
+				trimmed = clu_trim(q);
+				clu_str_lower(trimmed);
+				ca_database.unique_subject = xstrdup(trimmed);
 			}
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db: unique_subject: %s\n",ca_database.unique_subject);
 		free(line);
-		free_null_terminated_string_array(filecontents);
+		clu_strv_free(filecontents);
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 	}
@@ -852,7 +852,7 @@ usage:
 			goto exit;
 		}
 
-		char* serialbuf_stripped = dynamic_replace(serialbuf, ":", "");
+		char* serialbuf_stripped = clu_replace(serialbuf, ":", "");
 		strncpy(serialbuf, serialbuf_stripped, sizeof(serialbuf) - 1);
 		serialbuf[sizeof(serialbuf) - 1] = '\0';
 		free(serialbuf_stripped);
@@ -879,7 +879,7 @@ usage:
 						timenow_tm.tm_hour, timenow_tm.tm_min, timenow_tm.tm_sec);
 
 				ca_database.ca_database_entries[x].status[0] = 'R';
-				ca_database.ca_database_entries[x].revocation_date = strdup(revoke);
+				ca_database.ca_database_entries[x].revocation_date = xstrdup(revoke);
 				
 				// No point searching the rest of the DB
 				break;
@@ -1029,11 +1029,11 @@ usage:
 						tmprevocation[0] == '3' ||
 						tmprevocation[0] == '4')
 					{
-						tmprevocation = dynamic_strcat(2,"20",tmprevocation);
+						tmprevocation = clu_strcat(2,"20",tmprevocation);
 					}
 					else
 					{
-						tmprevocation = dynamic_strcat(2,"19",tmprevocation);
+						tmprevocation = clu_strcat(2,"19",tmprevocation);
 					}
 					// Remove trailing "Z" (it gets added by the write function)
 					tmprevocation[14] = '\0';
@@ -1082,20 +1082,20 @@ usage:
 		{
 			char** filecontents = NULL;
 			unsigned long lines_read = 0;
-			filecontents = get_file_lines(ca_params.serial, &lines_read);
+			filecontents = clu_read_lines(ca_params.serial, &lines_read);
 			
 			if(filecontents == NULL)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  get_file_lines Serial file %s could not be read\n",ca_params.serial);
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Serial file %s could not be read\n",ca_params.serial);
 				goto exit;
 			}
 			
-			serialval = strdup(filecontents[0]);
-			free_null_terminated_string_array(filecontents);
+			serialval = xstrdup(filecontents[0]);
+			clu_strv_free(filecontents);
 		}
 		else
 		{
-			//serialval = strdup(DFL_SERIAL);
+			//serialval = xstrdup(DFL_SERIAL);
 			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &ctr_drbg);
 			mbedtls_mpi_write_file("serial: ", &serial, 16, NULL);
 		}
@@ -1236,11 +1236,11 @@ usage:
 				if(ca_database.ca_database_entries[x].dn[0] == '/')
 				{
 					// Remove the leading "/"
-					replaced = dynamic_replace(ca_database.ca_database_entries[x].dn + 1,"/",", ");
+					replaced = clu_replace(ca_database.ca_database_entries[x].dn + 1,"/",", ");
 				}
 				else
 				{
-					replaced = dynamic_replace(ca_database.ca_database_entries[x].dn,"/",", ");
+					replaced = clu_replace(ca_database.ca_database_entries[x].dn,"/",", ");
 				}
 				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%lu]: dn comma sep: %s\n",x,replaced);
 				
@@ -1287,7 +1287,7 @@ usage:
 			if(strlen(startdate_in) == 13)
 			{
 				//YYMMDDHHMMSSZ
-				char* tmpStr = strdup(startdate_in);
+				char* tmpStr = xstrdup(startdate_in);
 				tmpStr[2] = '\0';
 				unsigned long int year = atoi(tmpStr);
 				free(tmpStr);
@@ -1305,7 +1305,7 @@ usage:
 			if(strlen(enddate_in) == 13)
 			{
 				//YYMMDDHHMMSSZ
-				char* tmpStr = strdup(enddate_in);
+				char* tmpStr = xstrdup(enddate_in);
 				tmpStr[2] = '\0';
 				unsigned long int year = atoi(tmpStr);
 				free(tmpStr);
@@ -1383,16 +1383,16 @@ usage:
 				char* line = ca_params.basic_contraints;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
+					char* line_piece = clu_trim(line_pieces[i]);
 					if(strstr(line_piece, "CA:") != NULL)
 					{
 						// Found CA constraint
-						char* tmp = strdup(line_piece+3);
-						to_lowercase(tmp);
+						char* tmp = xstrdup(line_piece+3);
+						clu_str_lower(tmp);
 						if(strcmp(tmp,"true") == 0)
 						{
 							is_ca = 1;
@@ -1406,13 +1406,13 @@ usage:
 					else if(strstr(line_piece, "pathlen:") != NULL)
 					{
 						// Found path length constraint
-						char* tmp = strdup(line_piece+8);
+						char* tmp = xstrdup(line_piece+8);
 						max_pathlen = atoi(tmp);
 						free(tmp);
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				ret = mbedtls_x509write_crt_set_basic_constraints(&crt, is_ca, max_pathlen);
 				if (ret != 0) {
@@ -1432,12 +1432,12 @@ usage:
 				char* line = ca_params.subject_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "hash") == 0)
 					{
 						setExt = 1;
@@ -1448,7 +1448,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				if(setExt)
 				{
@@ -1474,12 +1474,12 @@ usage:
 				char* line = ca_params.authority_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strstr(line_piece, "keyid") != NULL)
 					{
 						setExt = 1;
@@ -1495,7 +1495,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				if(setExt)
 				{
@@ -1521,12 +1521,12 @@ usage:
 				char* line = ca_params.key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "digitalsignature") == 0)
 					{
 						key_usage |= MBEDTLS_X509_KU_DIGITAL_SIGNATURE;
@@ -1557,7 +1557,7 @@ usage:
 					}
 				}
 
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Key Usage extension ...");
 				fflush(stdout);
@@ -1578,7 +1578,7 @@ usage:
 				char* line = ca_params.extended_key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				mbedtls_asn1_sequence* opt_ext_key_usage;
 				mbedtls_asn1_sequence** tail = &opt_ext_key_usage;
 				
@@ -1586,8 +1586,8 @@ usage:
 				{
 					mbedtls_asn1_sequence* ext_key_usage = mbedtls_calloc(1,sizeof(mbedtls_asn1_sequence));
 					ext_key_usage->buf.tag = MBEDTLS_ASN1_OID;
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "serverauth") == 0)
 					{
 						SET_OID(ext_key_usage->buf, MBEDTLS_OID_SERVER_AUTH);
@@ -1620,7 +1620,7 @@ usage:
 					tail = &ext_key_usage->next;
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Extended Key Usage extension ...");
 				fflush(stdout);
@@ -1641,12 +1641,12 @@ usage:
 				char* line = ca_params.ns_cert_type;
 				unsigned long num_line_pieces;
 				char* separators = ",";
-				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
+				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
 				
 				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
-					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
-					to_lowercase(line_piece);
+					char* line_piece = clu_trim(line_pieces[i]);
+					clu_str_lower(line_piece);
 					if(strcmp(line_piece, "client") == 0)
 					{
 						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_SSL_CLIENT;
@@ -1677,7 +1677,7 @@ usage:
 					}
 				}
 				
-				free_null_terminated_string_array(line_pieces);
+				clu_strv_free(line_pieces);
 				
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the NS Cert Type extension ...");
 				fflush(stdout);
@@ -1716,7 +1716,7 @@ usage:
 		if(ca_params.serial != NULL)
 		{
 			FILE* fout = NULL;
-			char* oldout = dynamic_strcat(2,ca_params.serial,".old");
+			char* oldout = clu_strcat(2,ca_params.serial,".old");
 			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Serial read from file. Updating...\n");
 			// Write the current serial to the serial.old file
 			if((fout = fopen(oldout,"wb+")) == NULL)
@@ -1771,16 +1771,16 @@ usage:
 				goto exit;
 			}
 			
-			ca_database.ca_database_entries[ca_database_count - 1].status = strdup("V"); // We will check for expiry later, but issuing a new cert already expired would be weird.
-			ca_database.ca_database_entries[ca_database_count - 1].expiration_date = dynamic_strcat(2,time_notafter+2,"Z"); // Remove leading 2 digits from 4 digit year representation and add "Z"
+			ca_database.ca_database_entries[ca_database_count - 1].status = xstrdup("V"); // We will check for expiry later, but issuing a new cert already expired would be weird.
+			ca_database.ca_database_entries[ca_database_count - 1].expiration_date = clu_strcat(2,time_notafter+2,"Z"); // Remove leading 2 digits from 4 digit year representation and add "Z"
 			ca_database.ca_database_entries[ca_database_count - 1].revocation_date = NULL;
 			char tmpserial[256];
 			size_t tmpseriallen = 0;
 			mbedtls_mpi_write_string(&serial, 16, tmpserial, 256,&tmpseriallen);
 			ca_database.ca_database_entries[ca_database_count - 1].serial = tmpserial;
-			ca_database.ca_database_entries[ca_database_count - 1].filename = strdup("unknown"); // This is never used seemingly
-			char* tmp_subject = dynamic_replace(subject_name,", ","/");
-			ca_database.ca_database_entries[ca_database_count - 1].dn = dynamic_strcat(2,"/",tmp_subject);
+			ca_database.ca_database_entries[ca_database_count - 1].filename = xstrdup("unknown"); // This is never used seemingly
+			char* tmp_subject = clu_replace(subject_name,", ","/");
+			ca_database.ca_database_entries[ca_database_count - 1].dn = clu_strcat(2,"/",tmp_subject);
 			free(tmp_subject);
 
 			if((ret = write_database_old_new(ca_params.database, &ca_database, ca_database_count, 1)) != 0)

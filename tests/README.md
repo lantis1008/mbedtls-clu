@@ -46,10 +46,9 @@ make build              # from the repo root
 # or: make -C tests build
 ```
 
-This builds `src/` *in place* against the host mbedtls prefix (statically
-linking the vendored `ericstools`, since it isn't installed system-wide
-either), copies the resulting binary to `tests/build/host/mbedtls-clu`, and
-runs `make -C src clean` afterward to leave `src/` pristine again.
+This builds `src/` *in place* against the host mbedtls prefix, copies the
+resulting binary to `tests/build/host/mbedtls-clu`, and runs
+`make -C src clean` afterward to leave `src/` pristine again.
 
 **Concurrency caveat:** because this builds `src/` in place, don't run a
 host test build and an OpenWrt cross-build in the same checkout at the same

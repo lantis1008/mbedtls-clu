@@ -259,7 +259,7 @@ usage:
 		{
 			// argv[i+1] should be the filepath. Advance i
 			i += 1;
-			outfile = strdup(argv[i]);
+			outfile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
 		{
@@ -281,21 +281,21 @@ usage:
 		}
 		else if(strcmp(p,"-2") == 0)
 		{
-			gstr = strdup("2");
+			gstr = xstrdup("2");
 		}
 		else if(strcmp(p,"-3") == 0)
 		{
-			gstr = strdup("3");
+			gstr = xstrdup("3");
 		}
 		else if(strcmp(p,"-5") == 0)
 		{
-			gstr = strdup("5");
+			gstr = xstrdup("5");
 		}
 		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the filepath. Advance i
 			i += 1;
-			infile = strdup(argv[i]);
+			infile = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-check") == 0)
 		{
@@ -325,7 +325,7 @@ usage:
 	
 	if(gstr == NULL)
 	{
-		gstr = strdup(GENERATOR);
+		gstr = xstrdup(GENERATOR);
 	}
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"out: %s\n", outfile);
@@ -466,7 +466,7 @@ usage:
 #ifdef DEBUG
 		// START DEBUG PRINT TO FILE
 		FILE* fout;
-		char* debugoutfile = dynamic_strcat(2, outfile, ".debug");
+		char* debugoutfile = clu_strcat(2, outfile, ".debug");
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Exporting the debug values in %s...", debugoutfile);
 		fflush(stdout);
 

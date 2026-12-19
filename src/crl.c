@@ -152,13 +152,13 @@ usage:
 		{
 			// argv[i+1] should be the CRL file. Advance i
 			i += 1;
-			crlfile_in = strdup(argv[i]);
+			crlfile_in = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
 		{
 			// argv[i+1] should be the output file. Advance i
 			i += 1;
-			crlfile_out = strdup(argv[i]);
+			crlfile_out = xstrdup(argv[i]);
 		}
 		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
 		{
@@ -182,7 +182,7 @@ usage:
 		{
 			// argv[i+1] should be the CA cert file. Advance i
 			i += 1;
-			cafile_in = strdup(argv[i]);
+			cafile_in = xstrdup(argv[i]);
 		}
 		else
 		{

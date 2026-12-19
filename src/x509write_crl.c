@@ -177,7 +177,7 @@ int mbedtls_x509write_crl_add_revoked_cert(mbedtls_x509write_crl *ctx, char* ser
 		}
 	}
 	
-	new = (mbedtls_x509write_crl_revoked_cert*)malloc(sizeof(mbedtls_x509write_crl_revoked_cert));
+	new = (mbedtls_x509write_crl_revoked_cert*)xmalloc(sizeof(mbedtls_x509write_crl_revoked_cert));
 	memset(new, 0, sizeof(mbedtls_x509write_crl_revoked_cert));
 	mbedtls_mpi_init(&new->serial);
 	if ((ret = mbedtls_mpi_read_string(&new->serial, 16, serial)) != 0) {

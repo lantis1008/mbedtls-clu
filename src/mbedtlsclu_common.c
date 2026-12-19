@@ -170,7 +170,7 @@ int read_config_file(char* conffile, char*** contents, unsigned long* lines)
 	char** filecontents = NULL;
 	unsigned long lines_read = 0;
 	
-	filecontents = get_file_lines(conffile, &lines_read);
+	filecontents = clu_read_lines(conffile, &lines_read);
 	
 	if(filecontents == NULL)
 	{
@@ -200,13 +200,13 @@ int locate_tag(char** haystack, unsigned long haystack_size, char* needle, int* 
 			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: potential tag found\n");
 			unsigned long num_line_pieces;
 			char* separators = "[]#";
-			char** line_pieces = split_on_separators(line, separators, 3, 1, 0, &num_line_pieces);
+			char** line_pieces = clu_split(line, separators, 1, &num_line_pieces);
 			
 			if(num_line_pieces == 1)
 			{
 				// cleanup potential tag
 				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: potential tag: %s\n", line_pieces[0]);
-				char* trimmed = trim_flanking_whitespace(line_pieces[0]);
+				char* trimmed = clu_trim(line_pieces[0]);
 				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: trimmed potential tag: %s\n", trimmed);
 				if(strcmp(trimmed,needle) == 0)
 				{
@@ -217,7 +217,7 @@ int locate_tag(char** haystack, unsigned long haystack_size, char* needle, int* 
 				}
 			}
 			
-			free_null_terminated_string_array(line_pieces);
+			clu_strv_free(line_pieces);
 		}
 		else if(line[0] == '[')
 		{
@@ -255,33 +255,33 @@ int locate_value(char** haystack, int startline, int endline, char* needle, char
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_value: line: %s\n", line);
 		unsigned long num_line_pieces;
 		char* separators = "=#";
-		char** line_pieces = split_on_separators(line, separators, 2, 2, 0, &num_line_pieces);
+		char** line_pieces = clu_split(line, separators, 2, &num_line_pieces);
 		
 		if(num_line_pieces == 2)
 		{
-			char* trimmed = trim_flanking_whitespace(line_pieces[0]);
+			char* trimmed = clu_trim(line_pieces[0]);
 			if(strcmp(trimmed,needle) == 0)
 			{
 				// Found our tag, copy out the value
-				char* trimmed = trim_flanking_whitespace(line_pieces[1]);
+				char* trimmed = clu_trim(line_pieces[1]);
 				// Strip quotes which may be added by easyrsa expand_ssl_config()
-				char* stripped = dynamic_replace(trimmed,"\"","");
+				char* stripped = clu_replace(trimmed,"\"","");
 				if(*value != NULL)
 				{
 					// We already found a previous value, free it first
 					free(*value);
 				}
-				*value = strdup(stripped);
+				*value = xstrdup(stripped);
 				ret = 0;
 				if(!keepsearching)
 				{
-					free_null_terminated_string_array(line_pieces);
+					clu_strv_free(line_pieces);
 					return ret;
 				}
 			}
 		}
 		
-		free_null_terminated_string_array(line_pieces);
+		clu_strv_free(line_pieces);
 	}
 	
 	return ret;
@@ -353,7 +353,7 @@ int parse_config_file(char* conffile, int reqtype, void* void_params)
 		if((ret = locate_tag(contents, lines, "req", &req_start_line, &req_end_line)) < 0)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ req ] not found in config file\n");
-			free_null_terminated_string_array(contents);
+			clu_strv_free(contents);
 			ret = 0;
 			return ret;
 		}
@@ -416,7 +416,7 @@ int parse_config_file(char* conffile, int reqtype, void* void_params)
 		if((ret = locate_tag(contents, lines, "ca", &ca_start_line, &ca_end_line)) < 0)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ ca ] not found in config file\n");
-			free_null_terminated_string_array(contents);
+			clu_strv_free(contents);
 			ret = 0;
 			return ret;
 		}
@@ -510,7 +510,7 @@ int parse_config_file(char* conffile, int reqtype, void* void_params)
 		ret = 0;
 	}
 	
-	free_null_terminated_string_array(contents);
+	clu_strv_free(contents);
 	return ret;
 }
 

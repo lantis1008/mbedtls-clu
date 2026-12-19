@@ -38,9 +38,7 @@
 
 #include <unistd.h>
 
-#include "erics_tools.h"
-#define malloc safe_malloc
-#define strdup safe_strdup
+#include "util.h"
 
 #define MBEDTLS_X509_CRL_VERSION_1	0
 #define MBEDTLS_X509_CRL_VERSION_2	1
