@@ -127,6 +127,18 @@ const char* clu_resolve_config(const char* cli_conf);
 int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b);
 
 /*
+ * Replace *dst (a writer's name list) with a copy of the parsed name src,
+ * keeping attribute order, repeats and string types. Multi-valued RDNs are
+ * split, as mbedtls can't write them. Returns 0 or an mbedtls error.
+ */
+int clu_x509_copy_name(mbedtls_asn1_named_data** dst, const mbedtls_x509_name* src);
+/* Copy names into a certificate writer (mbedtls 3.6 only offers string setters) */
+int clu_x509write_crt_copy_subject(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src);
+int clu_x509write_crt_copy_issuer(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src);
+/* A name as a new mbedtls_x509_dn_gets string, of any length. NULL on error */
+char* clu_dn_string(const mbedtls_x509_name* dn);
+
+/*
  * Output writing. A clu_der_fn writes obj's DER encoding at the END of buf
  * (the mbedtls *_der convention) and returns its length, or a negative error.
  */

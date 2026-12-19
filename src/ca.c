@@ -243,10 +243,9 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_pk_context *issuer_key = &loaded_issuer_key,
                        *subject_key = &loaded_subject_key;
     char buf[1024];
-    char issuer_name[256];
     char *q;
+    char* subject_name = NULL;
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
-    char subject_name[256];
     mbedtls_x509_csr csr;
 #endif
     mbedtls_x509write_cert crt;
@@ -744,16 +743,10 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		ret = mbedtls_x509_dn_gets(issuer_name, sizeof(issuer_name),
-								   &issuer_crt.subject);
-		if (ret < 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_dn_gets "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
+		if ((ret = clu_x509_copy_name(&crl.issuer, &issuer_crt.subject)) != 0) {
+			clu_err(ret, "Copying the CA name");
 			goto exit;
 		}
-
-		mbedtls_x509write_crl_set_issuer_name(&crl, issuer_name);
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the issuer key ...");
@@ -903,15 +896,6 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		ret = mbedtls_x509_dn_gets(issuer_name, sizeof(issuer_name),
-								   &issuer_crt.subject);
-		if (ret < 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_dn_gets "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
@@ -930,12 +914,8 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		ret = mbedtls_x509_dn_gets(subject_name, sizeof(subject_name),
-								   &csr.subject);
-		if (ret < 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_dn_gets "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
+		// Still a string for the database
+		if ((subject_name = clu_dn_string(&csr.subject)) == NULL) {
 			goto exit;
 		}
 
@@ -972,19 +952,11 @@ int ca_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 
 		/*
-		 * 1.0. Check the names for validity
+		 * 1.0. Copy the names as parsed
 		 */
-		if ((ret = mbedtls_x509write_crt_set_subject_name(&crt, subject_name)) != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_subject_name "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-
-		if ((ret = mbedtls_x509write_crt_set_issuer_name(&crt, issuer_name)) != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_issuer_name "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
+		if ((ret = clu_x509write_crt_copy_subject(&crt, &csr.subject)) != 0 ||
+			(ret = clu_x509write_crt_copy_issuer(&crt, &issuer_crt.subject)) != 0) {
+			clu_err(ret, "Copying the certificate names");
 			goto exit;
 		}
 		
@@ -1257,6 +1229,7 @@ exit:
     mbedtls_mpi_free(&serial);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
+    free(subject_name);
     clu_conf_free(conf);
     clu_conf_free(extconf);
 

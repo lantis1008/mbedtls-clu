@@ -196,6 +196,8 @@ int req_main(int argc, char** argv, int argi)
     char buf[1024];
     char *p, *q;
     mbedtls_x509write_csr req;
+    mbedtls_x509write_cert crt;
+    mbedtls_mpi serial;
     clu_rng rng;
     const char* pers = "req";
 
@@ -240,6 +242,8 @@ int req_main(int argc, char** argv, int argi)
      * Set to sane values
      */
     mbedtls_x509write_csr_init(&req);
+    mbedtls_x509write_crt_init(&crt);
+    mbedtls_mpi_init(&serial);
     mbedtls_pk_init(&key);
     clu_rng_init(&rng);
     memset(buf, 0, sizeof(buf));
@@ -629,32 +633,10 @@ int req_main(int argc, char** argv, int argi)
 	{
 		ret = 1;
 		exit_code = MBEDTLS_EXIT_FAILURE;
-		mbedtls_x509_crt issuer_crt;
-		mbedtls_pk_context loaded_issuer_key, loaded_subject_key;
-		mbedtls_pk_context *issuer_key = &loaded_issuer_key,
-						   *subject_key = &loaded_subject_key;
-		char issuer_name[256];
-#if defined(MBEDTLS_X509_CSR_PARSE_C)
-		mbedtls_x509_csr csr;
-#endif
-		mbedtls_x509write_cert crt;
-		mbedtls_mpi serial;
 		const char* serialval = NULL;
 		int days = 0;
 		char time_notbefore[256];
 		char time_notafter[256];
-		
-		/*
-		 * Set to sane values
-		 */
-		mbedtls_x509write_crt_init(&crt);
-		mbedtls_pk_init(&loaded_issuer_key);
-		mbedtls_pk_init(&loaded_subject_key);
-#if defined(MBEDTLS_X509_CSR_PARSE_C)
-		mbedtls_x509_csr_init(&csr);
-#endif
-		mbedtls_x509_crt_init(&issuer_crt);
-		mbedtls_mpi_init(&serial);
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Starting certificate writing process ...");
 		
@@ -687,62 +669,12 @@ int req_main(int argc, char** argv, int argi)
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
-#if defined(MBEDTLS_X509_CSR_PARSE_C)
-		// Use the certificate request we just generated
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Parsing certificate request...");
-		
-		unsigned char* csr_buf;
-		unsigned char* csr_der_data;
-		size_t csr_der_len;
-
-		if((ret = clu_encode_der(csr_der, &req, &rng, &csr_buf, &csr_der_data, &csr_der_len)) != 0)
-		{
-			clu_err(ret, "Encoding the certificate request");
-			goto exit;
-		}
-		ret = mbedtls_x509_csr_parse_der(&csr, csr_der_data, csr_der_len);
-		free(csr_buf);
-		if(ret != 0)
-		{
-			clu_err(ret, "Parsing the certificate request");
-			goto exit;
-		}
-
-		free(subject_name);
-		subject_name = (char*)xmalloc(MBEDTLS_X509_MAX_DN_NAME_SIZE*sizeof(char));
-		ret = mbedtls_x509_dn_gets(subject_name, MBEDTLS_X509_MAX_DN_NAME_SIZE,
-								   &csr.subject);
-		if (ret < 0) {
-			mbedtls_strerror(ret, buf, sizeof(buf));
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_dn_gets "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"subject_name: %s\n", subject_name);
-		subject_key = &csr.pk;
-		
-		issuer_key = &key;
-		memset(issuer_name, 0, sizeof(issuer_name));
-		memcpy(issuer_name, subject_name, strlen(subject_name));
-		
-		mbedtls_x509write_crt_set_subject_key(&crt, subject_key);
-		mbedtls_x509write_crt_set_issuer_key(&crt, issuer_key);
-		
-		/*
-		 * 1.0. Check the names for validity
-		 */
-		if ((ret = mbedtls_x509write_crt_set_subject_name(&crt, subject_name)) != 0) {
-			mbedtls_strerror(ret, buf, sizeof(buf));
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_subject_name "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-
-		if ((ret = mbedtls_x509write_crt_set_issuer_name(&crt, issuer_name)) != 0) {
-			mbedtls_strerror(ret, buf, sizeof(buf));
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_issuer_name "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
+		// Self-signed: the request's subject and key are the issuer's too
+		mbedtls_x509write_crt_set_subject_key(&crt, &key);
+		mbedtls_x509write_crt_set_issuer_key(&crt, &key);
+		if ((ret = mbedtls_x509write_crt_set_subject_name(&crt, subject_name)) != 0 ||
+			(ret = mbedtls_x509write_crt_set_issuer_name(&crt, subject_name)) != 0) {
+			clu_err(ret, "Setting the certificate names");
 			goto exit;
 		}
 
@@ -830,8 +762,6 @@ int req_main(int argc, char** argv, int argi)
 			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		}
 
-
-#endif /* MBEDTLS_X509_CSR_PARSE_C */
 	}
 	
 
@@ -840,9 +770,12 @@ int req_main(int argc, char** argv, int argi)
 exit:
 
     mbedtls_x509write_csr_free(&req);
+    mbedtls_x509write_crt_free(&crt);
+    mbedtls_mpi_free(&serial);
     mbedtls_pk_free(&key);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
+    free(subject_name);
     clu_conf_free(conf);
 
     return exit_code;

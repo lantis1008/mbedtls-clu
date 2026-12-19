@@ -253,6 +253,88 @@ int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b)
 #define CLU_OUTPUT_START_SIZE	4096
 #define CLU_OUTPUT_MAX_SIZE		(16 * 1024 * 1024)
 
+static int copy_asn1_buf(mbedtls_asn1_buf* dst, const mbedtls_asn1_buf* src)
+{
+	dst->tag = src->tag;
+	dst->len = src->len;
+	if((dst->p = mbedtls_calloc(1, src->len > 0 ? src->len : 1)) == NULL)
+	{
+		return MBEDTLS_ERR_X509_ALLOC_FAILED;
+	}
+	memcpy(dst->p, src->p, src->len);
+	return 0;
+}
+
+int clu_x509_copy_name(mbedtls_asn1_named_data** dst, const mbedtls_x509_name* src)
+{
+	mbedtls_asn1_named_data* head = NULL;
+	int warned = 0;
+
+	/* Writers emit the list head last, so prepend to keep the order */
+	for(const mbedtls_x509_name* cur = src; cur != NULL; cur = cur->next)
+	{
+		mbedtls_asn1_named_data* copy;
+
+		if(cur->oid.p == NULL)
+		{
+			continue;
+		}
+		if(cur->MBEDTLS_PRIVATE(next_merged) && !warned)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING, "Multi-valued RDN written as separate RDNs\n");
+			warned = 1;
+		}
+		if((copy = mbedtls_calloc(1, sizeof(*copy))) == NULL ||
+			copy_asn1_buf(&copy->oid, &cur->oid) != 0 ||
+			copy_asn1_buf(&copy->val, &cur->val) != 0)
+		{
+			if(copy != NULL)
+			{
+				mbedtls_free(copy->oid.p);
+				mbedtls_free(copy);
+			}
+			mbedtls_asn1_free_named_data_list(&head);
+			return MBEDTLS_ERR_X509_ALLOC_FAILED;
+		}
+		copy->next = head;
+		head = copy;
+	}
+	mbedtls_asn1_free_named_data_list(dst);
+	*dst = head;
+	return 0;
+}
+
+int clu_x509write_crt_copy_subject(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src)
+{
+	return clu_x509_copy_name(&crt->MBEDTLS_PRIVATE(subject), src);
+}
+
+int clu_x509write_crt_copy_issuer(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src)
+{
+	return clu_x509_copy_name(&crt->MBEDTLS_PRIVATE(issuer), src);
+}
+
+char* clu_dn_string(const mbedtls_x509_name* dn)
+{
+	for(size_t size = 256; size <= 65536; size *= 2)
+	{
+		char* s = xmalloc(size);
+		int ret = mbedtls_x509_dn_gets(s, size, dn);
+		if(ret >= 0)
+		{
+			return s;
+		}
+		free(s);
+		if(ret != MBEDTLS_ERR_X509_BUFFER_TOO_SMALL)
+		{
+			clu_err(ret, "Formatting a name");
+			return NULL;
+		}
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Name too long to format\n");
+	return NULL;
+}
+
 int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, unsigned char** der, size_t* len)
 {
 	size_t size = CLU_OUTPUT_START_SIZE;
