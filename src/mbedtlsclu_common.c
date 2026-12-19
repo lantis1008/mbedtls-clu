@@ -141,7 +141,7 @@ const char* clu_resolve_config(const char* cli_conf)
 
 	if(conf == NULL)
 	{
-		conf = getenv(MBEDTLS_ENV_CONF);
+		conf = getenv(CLU_ENV_CONF);
 	}
 #ifdef OPENSSL_ENV_CONF_COMPAT
 	if(conf == NULL)

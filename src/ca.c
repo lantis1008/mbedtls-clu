@@ -220,7 +220,7 @@ int write_database_old_new(const char* databasefile, ca_db* ca_database, unsigne
 
 static int crl_der(void* crl, unsigned char* buf, size_t size, clu_rng* rng)
 {
-	return mbedtls_x509write_crl_der((mbedtls_x509write_crl*)crl, buf, size,
+	return clu_x509write_crl_der((clu_x509write_crl*)crl, buf, size,
 									 mbedtls_ctr_drbg_random, &rng->ctr_drbg);
 }
 
@@ -684,13 +684,13 @@ int ca_main(int argc, char** argv, int argi)
 	else if(gencrl)
 	{
 		// Generate a CRL
-		mbedtls_x509write_crl crl;
-		mbedtls_x509write_crl_init(&crl);
+		clu_x509write_crl crl;
+		clu_x509write_crl_init(&crl);
 		
 		/*
 		 * 1.1. Setup the CRL
 		 */
-		mbedtls_x509write_crl_set_version(&crl, MBEDTLS_X509_CRL_VERSION_2);
+		clu_x509write_crl_set_version(&crl, CLU_X509_CRL_VERSION_2);
 		
 		char time_thisupdate[60];
 		char time_nextupdate[60];
@@ -730,7 +730,7 @@ int ca_main(int argc, char** argv, int argi)
 		sprintf(time_nextupdate, "%04d%02d%02d%02d%02d%02d", future.tm_year + 1900, future.tm_mon + 1, future.tm_mday,
 				future.tm_hour, future.tm_min, future.tm_sec);
 		
-		mbedtls_x509write_crl_set_validity(&crl, time_thisupdate, time_nextupdate);
+		clu_x509write_crl_set_validity(&crl, time_thisupdate, time_nextupdate);
 		
 		// Parse CA (issuer) certificate
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the CA (issuer) certificate ...");
@@ -769,16 +769,16 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		mbedtls_x509write_crl_set_issuer_key(&crl, issuer_key);
+		clu_x509write_crl_set_issuer_key(&crl, issuer_key);
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
-		mbedtls_x509write_crl_set_md_alg(&crl, md_alg);
+		clu_x509write_crl_set_md_alg(&crl, md_alg);
 		
-		if(crl.version == MBEDTLS_X509_CRL_VERSION_2)
+		if(crl.version == CLU_X509_CRL_VERSION_2)
 		{
-			if ((ret = mbedtls_x509write_crl_set_authority_key_identifier(&crl)) != 0) {
+			if ((ret = clu_x509write_crl_set_authority_key_identifier(&crl)) != 0) {
 				mbedtls_strerror(ret, buf, 1024);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crl_set_authority_key_identifier "
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_set_authority_key_identifier "
 							   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
 				goto exit;
 			}
@@ -811,9 +811,9 @@ int ca_main(int argc, char** argv, int argi)
 					// Remove trailing "Z" (it gets added by the write function)
 					tmprevocation[14] = '\0';
 				}
-				if ((ret = mbedtls_x509write_crl_add_revoked_cert(&crl,ca_database.ca_database_entries[x].serial,tmprevocation)) != 0) {
+				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,ca_database.ca_database_entries[x].serial,tmprevocation)) != 0) {
 					mbedtls_strerror(ret, buf, 1024);
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crl_add_revoked_cert "
+					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_add_revoked_cert "
 								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
 					goto exit;
 				}
@@ -832,7 +832,7 @@ int ca_main(int argc, char** argv, int argi)
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
-		mbedtls_x509write_crl_free(&crl);
+		clu_x509write_crl_free(&crl);
 		
 		exit_code = MBEDTLS_EXIT_SUCCESS;
 		

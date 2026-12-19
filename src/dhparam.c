@@ -67,7 +67,7 @@ int dhparam_main(void)
  */
 #define DFL_GENERATOR 2
 
-int mbedtls_dhm_params_write_der(mbedtls_mpi* G, mbedtls_mpi* P, unsigned char *buf, size_t size)
+int clu_dhm_params_write_der(mbedtls_mpi* G, mbedtls_mpi* P, unsigned char *buf, size_t size)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     unsigned char *c, *start;
@@ -120,7 +120,7 @@ static int dhm_params_der(void* obj, unsigned char* buf, size_t size, clu_rng* r
 {
 	dhm_params* params = obj;
 	(void)rng;
-	return mbedtls_dhm_params_write_der(params->G, params->P, buf, size);
+	return clu_dhm_params_write_der(params->G, params->P, buf, size);
 }
 
 int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_format, const char* output_file)

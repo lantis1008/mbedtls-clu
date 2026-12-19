@@ -40,53 +40,53 @@
 
 #include "util.h"
 
-#define MBEDTLS_X509_CRL_VERSION_1	0
-#define MBEDTLS_X509_CRL_VERSION_2	1
+#define CLU_X509_CRL_VERSION_1	0
+#define CLU_X509_CRL_VERSION_2	1
 
 #define PEM_BEGIN_CRL           "-----BEGIN X509 CRL-----\n"
 #define PEM_END_CRL             "-----END X509 CRL-----\n"
 
 
-typedef struct mbedtls_x509write_crl_revoked_cert {
+typedef struct clu_x509write_crl_revoked_cert {
 	/*unsigned char serial[MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN];*/
 	mbedtls_mpi serial;
 	char revocation_time[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
 	
-	struct mbedtls_x509write_crl_revoked_cert* next;
+	struct clu_x509write_crl_revoked_cert* next;
 }
-mbedtls_x509write_crl_revoked_cert;
+clu_x509write_crl_revoked_cert;
 /**
  * Container for writing a certificate revocation list (CRL)
  */
-typedef struct mbedtls_x509write_crl {
+typedef struct clu_x509write_crl {
     int version;
 	mbedtls_md_type_t md_alg;
 	mbedtls_asn1_named_data *issuer;
 	mbedtls_pk_context *issuer_key;
 	char this_update[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
     char next_update[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
-	mbedtls_x509write_crl_revoked_cert *revoked_certificates;
+	clu_x509write_crl_revoked_cert *revoked_certificates;
     mbedtls_asn1_named_data *extensions;
 }
-mbedtls_x509write_crl;
+clu_x509write_crl;
 
-void mbedtls_x509write_crl_init(mbedtls_x509write_crl *ctx);
-void mbedtls_asn1_free_crl_revoked_cert_list(mbedtls_x509write_crl_revoked_cert **head);
-void mbedtls_x509write_crl_free(mbedtls_x509write_crl *ctx);
-void mbedtls_x509write_crl_set_version(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_init(clu_x509write_crl *ctx);
+void clu_asn1_free_crl_revoked_cert_list(clu_x509write_crl_revoked_cert **head);
+void clu_x509write_crl_free(clu_x509write_crl *ctx);
+void clu_x509write_crl_set_version(clu_x509write_crl *ctx,
                                        int version);
-int mbedtls_x509write_crl_set_validity(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_set_validity(clu_x509write_crl *ctx,
                                        const char *this_update,
                                        const char *next_update);
-void mbedtls_x509write_crl_set_issuer_key(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_set_issuer_key(clu_x509write_crl *ctx,
                                           mbedtls_pk_context *key);
-void mbedtls_x509write_crl_set_md_alg(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_set_md_alg(clu_x509write_crl *ctx,
                                       mbedtls_md_type_t md_alg);
-int mbedtls_x509write_crl_set_extension(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_set_extension(clu_x509write_crl *ctx,
                                         const char *oid, size_t oid_len,
                                         int critical,
                                         const unsigned char *val, size_t val_len);
-int mbedtls_x509write_crl_set_authority_key_identifier(mbedtls_x509write_crl *ctx);
+int clu_x509write_crl_set_authority_key_identifier(clu_x509write_crl *ctx);
 
 /*
    CertificateList  ::=  SEQUENCE  {
@@ -111,13 +111,13 @@ int mbedtls_x509write_crl_set_authority_key_identifier(mbedtls_x509write_crl *ct
                                       -- if present, version MUST be v2
                                   }
 */
-int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_der(clu_x509write_crl *ctx,
                               unsigned char *buf, size_t size,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng);
-int mbedtls_x509write_crl_pem(mbedtls_x509write_crl *crl,
+int clu_x509write_crl_pem(clu_x509write_crl *crl,
                               unsigned char *buf, size_t size,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng);
 
-int mbedtls_x509write_crl_add_revoked_cert(mbedtls_x509write_crl *ctx, char* serial, char* revocation_time);
+int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, char* revocation_time);

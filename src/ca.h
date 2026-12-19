@@ -28,7 +28,7 @@ int ca_main(int argc, char** argv, int argi);
 
 int write_database_attr_old_new(const char* databasefile, ca_db* ca_database);
 int write_database_old_new(const char* databasefile, ca_db* ca_database, unsigned long database_len, int write_attr);
-int write_crl(mbedtls_x509write_crl *crl, const char *output_file,
+int write_crl(clu_x509write_crl *crl, const char *output_file,
                       int (*f_rng)(void *, unsigned char *, size_t),
                       void *p_rng);
 

@@ -18,16 +18,16 @@
 
 #include "x509write_crl.h"
 
-void mbedtls_x509write_crl_init(mbedtls_x509write_crl *ctx)
+void clu_x509write_crl_init(clu_x509write_crl *ctx)
 {
-    memset(ctx, 0, sizeof(mbedtls_x509write_crl));
+    memset(ctx, 0, sizeof(clu_x509write_crl));
 
-    ctx->version = MBEDTLS_X509_CRL_VERSION_2;
+    ctx->version = CLU_X509_CRL_VERSION_2;
 }
 
-void mbedtls_asn1_free_crl_revoked_cert_list(mbedtls_x509write_crl_revoked_cert **head)
+void clu_asn1_free_crl_revoked_cert_list(clu_x509write_crl_revoked_cert **head)
 {
-    mbedtls_x509write_crl_revoked_cert *cur;
+    clu_x509write_crl_revoked_cert *cur;
 
     while ((cur = *head) != NULL) {
         *head = cur->next;
@@ -36,21 +36,21 @@ void mbedtls_asn1_free_crl_revoked_cert_list(mbedtls_x509write_crl_revoked_cert 
     }
 }
 
-void mbedtls_x509write_crl_free(mbedtls_x509write_crl *ctx)
+void clu_x509write_crl_free(clu_x509write_crl *ctx)
 {
     mbedtls_asn1_free_named_data_list(&ctx->issuer);
-    mbedtls_asn1_free_crl_revoked_cert_list(&ctx->revoked_certificates);
+    clu_asn1_free_crl_revoked_cert_list(&ctx->revoked_certificates);
     mbedtls_asn1_free_named_data_list(&ctx->extensions);
 
-    mbedtls_platform_zeroize(ctx, sizeof(mbedtls_x509write_crl));
+    mbedtls_platform_zeroize(ctx, sizeof(clu_x509write_crl));
 }
-void mbedtls_x509write_crl_set_version(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_set_version(clu_x509write_crl *ctx,
                                        int version)
 {
     ctx->version = version;
 }
 
-int mbedtls_x509write_crl_set_validity(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_set_validity(clu_x509write_crl *ctx,
                                        const char *this_update,
                                        const char *next_update)
 {
@@ -66,19 +66,19 @@ int mbedtls_x509write_crl_set_validity(mbedtls_x509write_crl *ctx,
     return 0;
 }
 
-void mbedtls_x509write_crl_set_issuer_key(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_set_issuer_key(clu_x509write_crl *ctx,
                                           mbedtls_pk_context *key)
 {
     ctx->issuer_key = key;
 }
 
-void mbedtls_x509write_crl_set_md_alg(mbedtls_x509write_crl *ctx,
+void clu_x509write_crl_set_md_alg(clu_x509write_crl *ctx,
                                       mbedtls_md_type_t md_alg)
 {
     ctx->md_alg = md_alg;
 }
 
-int mbedtls_x509write_crl_set_extension(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_set_extension(clu_x509write_crl *ctx,
                                         const char *oid, size_t oid_len,
                                         int critical,
                                         const unsigned char *val, size_t val_len)
@@ -87,7 +87,7 @@ int mbedtls_x509write_crl_set_extension(mbedtls_x509write_crl *ctx,
                                       critical, val, val_len);
 }
 
-int mbedtls_x509write_crl_set_authority_key_identifier(mbedtls_x509write_crl *ctx)
+int clu_x509write_crl_set_authority_key_identifier(clu_x509write_crl *ctx)
 {
 	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     unsigned char buf[MBEDTLS_MPI_MAX_SIZE * 2 + 20]; /* tag, length + 2xMPI */
@@ -117,7 +117,7 @@ int mbedtls_x509write_crl_set_authority_key_identifier(mbedtls_x509write_crl *ct
                                                 MBEDTLS_ASN1_CONSTRUCTED |
                                                 MBEDTLS_ASN1_SEQUENCE));
 
-    return mbedtls_x509write_crl_set_extension(
+    return clu_x509write_crl_set_extension(
         ctx, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
         MBEDTLS_OID_SIZE(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER),
         0, buf + sizeof(buf) - len, len);
@@ -154,12 +154,12 @@ static int x509_write_time(unsigned char **p, unsigned char *start,
 /*
  * Expect serial in hex string form and revocation_time in YYYYMMDDHHMMSS format
  */
-int mbedtls_x509write_crl_add_revoked_cert(mbedtls_x509write_crl *ctx, char* serial, char* revocation_time)
+int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, char* revocation_time)
 {
 	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-	mbedtls_x509write_crl_revoked_cert* cur = ctx->revoked_certificates;
-	mbedtls_x509write_crl_revoked_cert** last = &ctx->revoked_certificates;
-	mbedtls_x509write_crl_revoked_cert* new;
+	clu_x509write_crl_revoked_cert* cur = ctx->revoked_certificates;
+	clu_x509write_crl_revoked_cert** last = &ctx->revoked_certificates;
+	clu_x509write_crl_revoked_cert* new;
 
 	// Already exists, need to find last part of the chain
 	if(cur != NULL)
@@ -171,8 +171,8 @@ int mbedtls_x509write_crl_add_revoked_cert(mbedtls_x509write_crl *ctx, char* ser
 		}
 	}
 	
-	new = (mbedtls_x509write_crl_revoked_cert*)xmalloc(sizeof(mbedtls_x509write_crl_revoked_cert));
-	memset(new, 0, sizeof(mbedtls_x509write_crl_revoked_cert));
+	new = (clu_x509write_crl_revoked_cert*)xmalloc(sizeof(clu_x509write_crl_revoked_cert));
+	memset(new, 0, sizeof(clu_x509write_crl_revoked_cert));
 	mbedtls_mpi_init(&new->serial);
 	if ((ret = mbedtls_mpi_read_string(&new->serial, 16, serial)) != 0) {
 		mbedtls_printf(" failed\n  !  mbedtls_mpi_read_string "
@@ -186,8 +186,8 @@ int mbedtls_x509write_crl_add_revoked_cert(mbedtls_x509write_crl *ctx, char* ser
 	return ret;
 }
 
-static int mbedtls_x509_write_crl_revokedcert(unsigned char **p, unsigned char *start,
-												mbedtls_x509write_crl_revoked_cert *rc)
+static int clu_x509_write_crl_revokedcert(unsigned char **p, unsigned char *start,
+												clu_x509write_crl_revoked_cert *rc)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t len = 0;
@@ -216,15 +216,15 @@ static int mbedtls_x509_write_crl_revokedcert(unsigned char **p, unsigned char *
  *								  -- if present, version MUST be v2
  *							  }  OPTIONAL
  */
-int mbedtls_x509_write_crl_revokedcerts(unsigned char **p, unsigned char *start,
-										mbedtls_x509write_crl_revoked_cert *first)
+int clu_x509_write_crl_revokedcerts(unsigned char **p, unsigned char *start,
+										clu_x509write_crl_revoked_cert *first)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t len = 0;
-    mbedtls_x509write_crl_revoked_cert *cur_rc = first;
+    clu_x509write_crl_revoked_cert *cur_rc = first;
 
     while (cur_rc != NULL) {
-        MBEDTLS_ASN1_CHK_ADD(len, mbedtls_x509_write_crl_revokedcert(p, start, cur_rc));
+        MBEDTLS_ASN1_CHK_ADD(len, clu_x509_write_crl_revokedcert(p, start, cur_rc));
         cur_rc = cur_rc->next;
     }
 
@@ -254,7 +254,7 @@ int mbedtls_x509_write_crl_revokedcerts(unsigned char **p, unsigned char *start,
                                       -- if present, version MUST be v2
                                   }
 */
-int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
+int clu_x509write_crl_der(clu_x509write_crl *ctx,
                               unsigned char *buf, size_t size,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng)
@@ -302,7 +302,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
      *  crlExtensions  ::=  SEQUENCE SIZE (1..MAX) OF Extension
 	 *  Only for v2
      */
-    if (ctx->version == MBEDTLS_X509_CRL_VERSION_2) {
+    if (ctx->version == CLU_X509_CRL_VERSION_2) {
         MBEDTLS_ASN1_CHK_ADD(len,
                              clu_x509_write_extensions(&c,
                                                            buf, ctx->extensions));
@@ -325,7 +325,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
     if (ctx->revoked_certificates != NULL) {
         sub_len = 0;
 		MBEDTLS_ASN1_CHK_ADD(sub_len,
-                             mbedtls_x509_write_crl_revokedcerts(&c,
+                             clu_x509_write_crl_revokedcerts(&c,
 																buf, ctx->revoked_certificates));
 		
 		len += sub_len;
@@ -377,7 +377,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
      */
 
     /* Can be omitted for v1 */
-    if (ctx->version != MBEDTLS_X509_CRL_VERSION_1) {
+    if (ctx->version != CLU_X509_CRL_VERSION_1) {
         MBEDTLS_ASN1_CHK_ADD(len,
                              mbedtls_asn1_write_int(&c, buf, ctx->version));
     }
@@ -450,7 +450,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
     return (int) len;
 }
 
-int mbedtls_x509write_crl_pem(mbedtls_x509write_crl *crl,
+int clu_x509write_crl_pem(clu_x509write_crl *crl,
                               unsigned char *buf, size_t size,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng)
@@ -458,7 +458,7 @@ int mbedtls_x509write_crl_pem(mbedtls_x509write_crl *crl,
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t olen;
 
-    if ((ret = mbedtls_x509write_crl_der(crl, buf, size,
+    if ((ret = clu_x509write_crl_der(crl, buf, size,
                                          f_rng, p_rng)) < 0) {
         return ret;
     }

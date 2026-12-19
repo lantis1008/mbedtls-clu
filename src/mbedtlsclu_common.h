@@ -70,7 +70,7 @@
  */
 #define OPENSSL_ENV_CONF	"OPENSSL_CONF"
 #endif
-#define MBEDTLS_ENV_CONF	"MBEDTLS_CONF"
+#define CLU_ENV_CONF	"MBEDTLS_CONF"
 
 #define FORMAT_PEM              0
 #define FORMAT_DER              1
