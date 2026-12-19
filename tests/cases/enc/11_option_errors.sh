@@ -2,6 +2,7 @@
 case_workdir_init
 
 echo "hello" > pt.txt
+unset X
 
 # Option errors: one-line reason on stderr, nothing on stdout, non-zero exit
 for args in "-aes-999 -k x" "-aes-256-cbc -pass env:X" "-aes-256-cbc -kfile missing.txt" \
@@ -29,3 +30,10 @@ assert_files_equal pt.txt rt.txt "the round trip should return the plaintext"
 run_clu enc -help
 assert_exit_zero "$LAST_EXIT" "enc -help should exit 0"
 assert_contains "$LAST_STDOUT" "usage: enc" "-help should print usage on stdout"
+
+# env: is a pass phrase source too
+export CLU_TEST_PW=secret
+run_clu enc -aes-256-cbc -pbkdf2 -pass env:CLU_TEST_PW -in pt.txt -out ct2.bin
+assert_exit_zero "$LAST_EXIT" "enc -pass env: should exit 0"
+run_openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:secret -in ct2.bin -out rt2.txt
+assert_files_equal pt.txt rt2.txt "openssl should decrypt with the env: pass phrase"

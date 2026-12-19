@@ -64,7 +64,7 @@
 	"\n\n Signing options:\n"																				\
     "    -md val				Digest to use, such as sha256\n"											\
     "    -keyfile val			The CA private key\n"														\
-    "    -passin val			Key and cert input file pass phrase source\n"								\
+    "    -passin val			CA key pass phrase source (pass:, file: or env:)\n"								\
     "    -cert infile			The CA cert\n"																\
 	"\n\n Revocation options:\n"																			\
 	"    -gencrl				Generate a new CRL\n"														\
@@ -268,7 +268,7 @@ int ca_main(int argc, char** argv, int argi)
 	mbedtls_md_type_t md_alg;
 	const char* md_alg_name = NULL;
 	const char* key_filein = NULL;
-	const char* key_passin = NULL;
+	char* key_passin = NULL;
 	const char* cacrt_filein = NULL;
 	char* serialval = NULL;
 	const char* crtrevoke_in = NULL;
@@ -323,7 +323,7 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-days",       CLU_OPT_STR,    &daysin,           0, NULL },
 		{ "-md",         CLU_OPT_STR,    &md_alg_in,        0, NULL },
 		{ "-keyfile",    CLU_OPT_STR,    &key_filein,       0, NULL },
-		{ "-passin",     CLU_OPT_STR,    &key_passin,       0, NULL },
+		{ "-passin",     CLU_OPT_FN_ARG, &key_passin,       0, clu_opt_passphrase },
 		{ "-cert",       CLU_OPT_STR,    &cacrt_filein,     0, NULL },
 		{ "-revoke",     CLU_OPT_STR,    &crtrevoke_in,     0, NULL },
 		{ "-gencrl",     CLU_OPT_FLAG,   &gencrl,           1, NULL },
@@ -378,7 +378,7 @@ int ca_main(int argc, char** argv, int argi)
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: daysin: %s\n", daysin);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: md_alg_in: %s\n", md_alg_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_filein: %s\n", key_filein);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_passin: %s\n", key_passin);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_passin: %s\n", (key_passin ? "(set)" : "(null)"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: cacrt_filein: %s\n", cacrt_filein);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: crtrevoke_in: %s\n", crtrevoke_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: gencrl: %d\n", gencrl);
@@ -760,9 +760,8 @@ int ca_main(int argc, char** argv, int argi)
 		ret = mbedtls_pk_parse_keyfile(&loaded_issuer_key, key_filein,
 									   key_passin, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 		if (ret != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_parse_keyfile "
-						   "returned -x%02x - %s\n\n", (unsigned int) -ret, buf);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, " failed\n");
+			clu_err(ret, "Loading the CA private key");
 			goto exit;
 		}
 
@@ -953,9 +952,8 @@ int ca_main(int argc, char** argv, int argi)
 		ret = mbedtls_pk_parse_keyfile(&loaded_issuer_key, key_filein,
 									   key_passin, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 		if (ret != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_parse_keyfile "
-						   "returned -x%02x - %s\n\n", (unsigned int) -ret, buf);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, " failed\n");
+			clu_err(ret, "Loading the CA private key");
 			goto exit;
 		}
 
@@ -1577,6 +1575,7 @@ exit:
     mbedtls_pk_free(&loaded_issuer_key);
     mbedtls_mpi_free(&serial);
     clu_rng_free(&rng);
+    clu_passphrase_free(key_passin);
 
     return exit_code;
 }

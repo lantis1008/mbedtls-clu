@@ -21,6 +21,7 @@
 #include "mbedtls/asn1.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/pem.h"
+#include "mbedtls/platform_util.h"
 
 int log_level = MBEDTLSCLU_DFL_MSG_LEVEL;
 
@@ -908,5 +909,78 @@ int clu_opt_digest(void* ctx, const char* name, const char* value)
 		return -1;
 	}
 	*(const char**)ctx = name + 1;
+	return 0;
+}
+
+void clu_passphrase_free(char* pass)
+{
+	if(pass != NULL)
+	{
+		mbedtls_platform_zeroize(pass, strlen(pass));
+		free(pass);
+	}
+}
+
+char* clu_passphrase_read_file(const char* path)
+{
+	char linebuf[1024];
+	char* pass = NULL;
+	FILE* f = fopen(path, "r");
+
+	if(f == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open pass phrase file %s: %s\n", path, strerror(errno));
+		return NULL;
+	}
+	if(fgets(linebuf, sizeof(linebuf), f) != NULL)
+	{
+		linebuf[strcspn(linebuf, "\r\n")] = '\0';
+		pass = xstrdup(linebuf);
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not read a pass phrase from %s\n", path);
+	}
+	mbedtls_platform_zeroize(linebuf, sizeof(linebuf));
+	fclose(f);
+	return pass;
+}
+
+char* clu_passphrase_read(const char* source)
+{
+	if(strncmp(source, "pass:", 5) == 0)
+	{
+		return xstrdup(source + 5);
+	}
+	if(strncmp(source, "file:", 5) == 0)
+	{
+		return clu_passphrase_read_file(source + 5);
+	}
+	if(strncmp(source, "env:", 4) == 0)
+	{
+		const char* v = getenv(source + 4);
+		if(v == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Pass phrase variable %s is not set\n", source + 4);
+			return NULL;
+		}
+		return xstrdup(v);
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Invalid pass phrase source (expected pass:, file: or env:)\n");
+	return NULL;
+}
+
+int clu_opt_passphrase(void* ctx, const char* name, const char* value)
+{
+	char** target = ctx;
+	char* pass = clu_passphrase_read(value);
+	(void)name;
+
+	if(pass == NULL)
+	{
+		return -1;
+	}
+	clu_passphrase_free(*target);
+	*target = pass;
 	return 0;
 }

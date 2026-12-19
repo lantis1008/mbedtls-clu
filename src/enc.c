@@ -45,7 +45,7 @@
 	"    -in infile				Input file (default: stdin)\n"								\
 	"    -k val					Passphrase\n"													\
 	"    -kfile infile			Read passphrase from a file\n"								\
-	"    -pass val				Passphrase source (pass:value or file:path)\n"				\
+	"    -pass val				Passphrase source (pass:value, file:path or env:var)\n"				\
 	"\n\n Output options:\n"																	\
 	"    -out outfile			Output file (default: stdout)\n"								\
 	"    -a						Base64 encode/decode, depending on -e/-d\n"					\
@@ -311,41 +311,11 @@ typedef struct enc_opts {
 
 static void enc_set_passphrase(enc_opts* o, char* p)
 {
-	if(o->passphrase != NULL)
-	{
-		mbedtls_platform_zeroize(o->passphrase, strlen(o->passphrase));
-		free(o->passphrase);
-	}
+	clu_passphrase_free(o->passphrase);
 	o->passphrase = p;
 }
 
-/* First line of path, without its line ending */
-static char* enc_read_pass_file(const char* path)
-{
-	char linebuf[1024];
-	char* pass = NULL;
-	FILE* kf = fopen(path, "r");
-
-	if(kf == NULL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Could not open passphrase file %s: %s\n", path, strerror(errno));
-		return NULL;
-	}
-	if(fgets(linebuf, sizeof(linebuf), kf) != NULL)
-	{
-		linebuf[strcspn(linebuf, "\r\n")] = '\0';
-		pass = xstrdup(linebuf);
-	}
-	else
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Could not read a passphrase from %s\n", path);
-	}
-	mbedtls_platform_zeroize(linebuf, sizeof(linebuf));
-	fclose(kf);
-	return pass;
-}
-
-/* -k val, -kfile path, -pass pass:val|file:path */
+/* -k text, -kfile path, -pass source */
 static int opt_pass(void* ctx, const char* name, const char* value)
 {
 	enc_opts* o = ctx;
@@ -357,20 +327,11 @@ static int opt_pass(void* ctx, const char* name, const char* value)
 	}
 	else if(strcmp(name, "-kfile") == 0)
 	{
-		pass = enc_read_pass_file(value);
-	}
-	else if(strncmp(value, "pass:", 5) == 0)
-	{
-		pass = xstrdup(value + 5);
-	}
-	else if(strncmp(value, "file:", 5) == 0)
-	{
-		pass = enc_read_pass_file(value + 5);
+		pass = clu_passphrase_read_file(value);
 	}
 	else
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Unsupported -pass source (expected pass: or file:)\n");
-		return -1;
+		pass = clu_passphrase_read(value);
 	}
 	if(pass == NULL)
 	{

@@ -63,7 +63,7 @@
     "    -subj val				Set or modify subject of request or cert\n"																\
 	"\n\n Key and signing options:\n"																									\
     "    -key val				Key for signing\n"																						\
-    "    -passin val			Private key and certificate password source\n"															\
+    "    -passin val			Private key pass phrase source (pass:, file: or env:)\n"															\
     "    -newkey val			Generate new key with [<alg>:]<nbits> or <alg>[:<file>] or param:<file>\n"								\
     "    -keyout outfile		File to write private key to\n"																			\
 	"\n\n Output options:\n"																											\
@@ -205,7 +205,7 @@ int req_main(int argc, char** argv, int argi)
 	
 	char* subject_name = NULL;
 	const char* key_filein = NULL;
-	const char* key_passin = NULL;
+	char* key_passin = NULL;
 	mbedtls_md_type_t md_alg;
 	const char* md_alg_name = NULL;
 	const char* md_alg_in = NULL;
@@ -256,7 +256,7 @@ int req_main(int argc, char** argv, int argi)
 		{ "-key",        CLU_OPT_STR,    &key_filein,     0, NULL },
 		{ "-newkey",     CLU_OPT_STR,    &newkey_optsin,  0, NULL },
 		{ "-keyout",     CLU_OPT_STR,    &newkey_outfile, 0, NULL },
-		{ "-passin",     CLU_OPT_STR,    &key_passin,     0, NULL },
+		{ "-passin",     CLU_OPT_FN_ARG, &key_passin,     0, clu_opt_passphrase },
 		{ "-text",       CLU_OPT_FLAG,   &text,           1, NULL },
 		{ "-out",        CLU_OPT_STR,    &outfile,        0, NULL },
 		{ "-outform",    CLU_OPT_FORMAT, &output_format,  0, NULL },
@@ -321,7 +321,7 @@ int req_main(int argc, char** argv, int argi)
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: text: %d\n", text);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: digest: %s\n", md_alg_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key: %s\n", key_filein);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_passin: %s\n", key_passin);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_passin: %s\n", (key_passin ? "(set)" : "(null)"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: subj: %s\n", subject_name);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey: %d\n", newkey);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey_opts: %s\n", newkey_optsin);
@@ -593,7 +593,8 @@ int req_main(int argc, char** argv, int argi)
 									mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 
     if (ret != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_parse_keyfile returned %d", ret);
+        mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, " failed\n");
+        clu_err(ret, "Loading the private key");
         goto exit;
     }
 
@@ -1108,6 +1109,7 @@ exit:
     mbedtls_x509write_csr_free(&req);
     mbedtls_pk_free(&key);
     clu_rng_free(&rng);
+    clu_passphrase_free(key_passin);
 
     return exit_code;
 }

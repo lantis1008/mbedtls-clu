@@ -266,6 +266,18 @@ int clu_parse_opts(int argc, char** argv, int argi, clu_opts* parser);
 /* clu_opts.unknown handler taking digest flags such as -sha256; ctx is a const char** set to "sha256" */
 int clu_opt_digest(void* ctx, const char* name, const char* value);
 
+/*
+ * Pass phrases, from an openssl-style source: pass:text, file:path (first
+ * line) or env:var. Returns a new string, or NULL after logging why.
+ * Release with clu_passphrase_free, which wipes it.
+ */
+char* clu_passphrase_read(const char* source);
+char* clu_passphrase_read_file(const char* path);
+void clu_passphrase_free(char* pass);
+
+/* CLU_OPT_FN_ARG handler for -passin/-pass; target is a char*, replaced (and the old one freed) */
+int clu_opt_passphrase(void* ctx, const char* name, const char* value);
+
 /* Print usage text: stdout when asked for (-help), stderr after an error */
 void clu_usage(const char* usage, int requested);
 #endif
