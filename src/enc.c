@@ -302,12 +302,122 @@ int enc_main(void)
 }
 #else
 
+typedef struct enc_opts {
+	char* passphrase;
+	int iterations;
+	int use_pbkdf2;
+	const enc_cipher_entry* cipher;
+} enc_opts;
+
+static void enc_set_passphrase(enc_opts* o, char* p)
+{
+	if(o->passphrase != NULL)
+	{
+		mbedtls_platform_zeroize(o->passphrase, strlen(o->passphrase));
+		free(o->passphrase);
+	}
+	o->passphrase = p;
+}
+
+/* First line of path, without its line ending */
+static char* enc_read_pass_file(const char* path)
+{
+	char linebuf[1024];
+	char* pass = NULL;
+	FILE* kf = fopen(path, "r");
+
+	if(kf == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Could not open passphrase file %s: %s\n", path, strerror(errno));
+		return NULL;
+	}
+	if(fgets(linebuf, sizeof(linebuf), kf) != NULL)
+	{
+		linebuf[strcspn(linebuf, "\r\n")] = '\0';
+		pass = xstrdup(linebuf);
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Could not read a passphrase from %s\n", path);
+	}
+	mbedtls_platform_zeroize(linebuf, sizeof(linebuf));
+	fclose(kf);
+	return pass;
+}
+
+/* -k val, -kfile path, -pass pass:val|file:path */
+static int opt_pass(void* ctx, const char* name, const char* value)
+{
+	enc_opts* o = ctx;
+	char* pass;
+
+	if(strcmp(name, "-k") == 0)
+	{
+		pass = xstrdup(value);
+	}
+	else if(strcmp(name, "-kfile") == 0)
+	{
+		pass = enc_read_pass_file(value);
+	}
+	else if(strncmp(value, "pass:", 5) == 0)
+	{
+		pass = xstrdup(value + 5);
+	}
+	else if(strncmp(value, "file:", 5) == 0)
+	{
+		pass = enc_read_pass_file(value + 5);
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Unsupported -pass source (expected pass: or file:)\n");
+		return -1;
+	}
+	if(pass == NULL)
+	{
+		return -1;
+	}
+	enc_set_passphrase(o, pass);
+	return 0;
+}
+
+static int opt_iter(void* ctx, const char* name, const char* value)
+{
+	enc_opts* o = ctx;
+	char* endp;
+	long n = strtol(value, &endp, 10);
+	(void)name;
+
+	if(*endp != '\0' || n <= 0 || n > INT_MAX)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: Invalid -iter count: %s\n", value);
+		return -1;
+	}
+	o->iterations = (int)n;
+	o->use_pbkdf2 = 1;
+	return 0;
+}
+
+/* Unrecognised options are tried as cipher names, e.g. -aes-256-cbc */
+static int opt_cipher(void* ctx, const char* name, const char* value)
+{
+	enc_opts* o = ctx;
+	(void)value;
+
+	for(const enc_cipher_entry* c = enc_ciphers; c->flag != NULL; c++)
+	{
+		if(strcmp(name, c->flag) == 0)
+		{
+			o->cipher = c;
+			return 0;
+		}
+	}
+	return -1;
+}
+
 int enc_main(int argc, char** argv, int argi)
 {
 	int ret = 1;
 	int exit_code = MBEDTLS_EXIT_FAILURE;
-	int i;
-	char* p;
 	clu_rng rng;
 	mbedtls_cipher_context_t cipher_ctx;
 	const char* pers = "enc";
@@ -316,18 +426,18 @@ int enc_main(int argc, char** argv, int argi)
 	int do_decrypt = 0;
 	int do_print = 0;
 	int print_only = 0;
-	char* infile = NULL;
-	char* outfile = NULL;
+	const char* infile = NULL;
+	const char* outfile = NULL;
 	char* passphrase = NULL;
 	int have_passphrase = 0;
 	int base64 = 0;
 	int base64_singleline = 0;
 	int nosalt = 0;
 	int nopad = 0;
-	char* K_hex = NULL;
-	char* S_hex = NULL;
-	char* iv_hex = NULL;
-	char* md_name = NULL;
+	const char* K_hex = NULL;
+	const char* S_hex = NULL;
+	const char* iv_hex = NULL;
+	const char* md_name = NULL;
 	int use_pbkdf2 = 0;
 	int iterations = 10000;
 	const enc_cipher_entry* chosen_cipher = NULL;
@@ -349,185 +459,68 @@ int enc_main(int argc, char** argv, int argi)
 	int salt_from_stream; /* decrypting, salted, but -S not given: must read
 	                        * the header before the key can be derived */
 
+	enc_opts o = { NULL, 10000, 0, NULL };
+
 	clu_rng_init(&rng);
 	mbedtls_cipher_init(&cipher_ctx);
 
 
-	if(argc < 2)
+	const clu_opt opts[] = {
+		{ "-e",      CLU_OPT_FLAG,   &do_decrypt,        0, NULL },
+		{ "-d",      CLU_OPT_FLAG,   &do_decrypt,        1, NULL },
+		{ "-p",      CLU_OPT_FLAG,   &do_print,          1, NULL },
+		{ "-P",      CLU_OPT_FLAG,   &print_only,        1, NULL },
+		{ "-a",      CLU_OPT_FLAG,   &base64,            1, NULL },
+		{ "-base64", CLU_OPT_FLAG,   &base64,            1, NULL },
+		{ "-A",      CLU_OPT_FLAG,   &base64_singleline, 1, NULL },
+		{ "-salt",   CLU_OPT_FLAG,   &nosalt,            0, NULL },
+		{ "-nosalt", CLU_OPT_FLAG,   &nosalt,            1, NULL },
+		{ "-nopad",  CLU_OPT_FLAG,   &nopad,             1, NULL },
+		{ "-pbkdf2", CLU_OPT_FLAG,   &o.use_pbkdf2,      1, NULL },
+		{ "-in",     CLU_OPT_STR,    &infile,            0, NULL },
+		{ "-out",    CLU_OPT_STR,    &outfile,           0, NULL },
+		{ "-k",      CLU_OPT_FN_ARG, &o,                 0, opt_pass },
+		{ "-kfile",  CLU_OPT_FN_ARG, &o,                 0, opt_pass },
+		{ "-pass",   CLU_OPT_FN_ARG, &o,                 0, opt_pass },
+		{ "-K",      CLU_OPT_STR,    &K_hex,             0, NULL },
+		{ "-S",      CLU_OPT_STR,    &S_hex,             0, NULL },
+		{ "-iv",     CLU_OPT_STR,    &iv_hex,            0, NULL },
+		{ "-md",     CLU_OPT_STR,    &md_name,           0, NULL },
+		{ "-iter",   CLU_OPT_FN_ARG, &o,                 0, opt_iter },
+		{ NULL }
+	};
+	clu_opts parser = { "enc", opts, opt_cipher, &o, NULL, 0, 0 };
+
+	ret = clu_parse_opts(argc, argv, argi, &parser);
+	passphrase = o.passphrase;
+	have_passphrase = (passphrase != NULL);
+	iterations = o.iterations;
+	use_pbkdf2 = o.use_pbkdf2;
+	chosen_cipher = o.cipher;
+	if(print_only)
 	{
-usage:
-		mbedtls_printf(USAGE);
+		do_print = 1;
+	}
+	if(ret == CLU_OPTS_HELP)
+	{
+		clu_usage(USAGE, 1);
+		exit_code = MBEDTLS_EXIT_SUCCESS;
+		goto exit;
+	}
+	if(ret == CLU_OPTS_ERROR)
+	{
 		goto exit;
 	}
 
-	for(i = argi; i < argc; i++)
+	if(chosen_cipher == NULL)
 	{
-		p = argv[i];
-
-		if(strcmp(p,"-help") == 0)
-		{
-			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-e") == 0)
-		{
-			do_decrypt = 0;
-		}
-		else if(strcmp(p,"-d") == 0)
-		{
-			do_decrypt = 1;
-		}
-		else if(strcmp(p,"-p") == 0)
-		{
-			do_print = 1;
-		}
-		else if(strcmp(p,"-P") == 0)
-		{
-			do_print = 1;
-			print_only = 1;
-		}
-		else if(strcmp(p,"-a") == 0 || strcmp(p,"-base64") == 0)
-		{
-			base64 = 1;
-		}
-		else if(strcmp(p,"-A") == 0)
-		{
-			base64_singleline = 1;
-		}
-		else if(strcmp(p,"-salt") == 0)
-		{
-			nosalt = 0;
-		}
-		else if(strcmp(p,"-nosalt") == 0)
-		{
-			nosalt = 1;
-		}
-		else if(strcmp(p,"-nopad") == 0)
-		{
-			nopad = 1;
-		}
-		else if(strcmp(p,"-pbkdf2") == 0)
-		{
-			use_pbkdf2 = 1;
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			infile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			outfile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-k") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			free(passphrase);
-			passphrase = xstrdup(argv[i]);
-			have_passphrase = 1;
-		}
-		else if(strcmp(p,"-kfile") == 0 && i + 1 < argc)
-		{
-			FILE* kf;
-			char linebuf[1024];
-			i += 1;
-			if ((kf = fopen(argv[i], "r")) == NULL) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Could not open -kfile %s\n", argv[i]);
-				goto exit;
-			}
-			if (fgets(linebuf, sizeof(linebuf), kf) != NULL) {
-				linebuf[strcspn(linebuf, "\r\n")] = '\0';
-				free(passphrase);
-				passphrase = xstrdup(linebuf);
-				have_passphrase = 1;
-			}
-			fclose(kf);
-		}
-		else if(strcmp(p,"-pass") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			p = argv[i];
-			if(strncmp(p,"pass:",5) == 0)
-			{
-				free(passphrase);
-				passphrase = xstrdup(p+5);
-				have_passphrase = 1;
-			}
-			else if(strncmp(p,"file:",5) == 0)
-			{
-				FILE* kf;
-				char linebuf[1024];
-				if ((kf = fopen(p+5, "r")) == NULL) {
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Could not open -pass file %s\n", p+5);
-					goto exit;
-				}
-				if (fgets(linebuf, sizeof(linebuf), kf) != NULL) {
-					linebuf[strcspn(linebuf, "\r\n")] = '\0';
-					free(passphrase);
-					passphrase = xstrdup(linebuf);
-					have_passphrase = 1;
-				}
-				fclose(kf);
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-K") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			K_hex = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-S") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			S_hex = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-iv") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			iv_hex = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-md") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			md_name = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-iter") == 0 && i + 1 < argc)
-		{
-			i += 1;
-			iterations = atoi(argv[i]);
-			use_pbkdf2 = 1;
-			if(iterations <= 0)
-			{
-				goto usage;
-			}
-		}
-		else
-		{
-			const enc_cipher_entry* c;
-			int matched = 0;
-			for(c = enc_ciphers; c->flag != NULL; c++)
-			{
-				if(strcmp(p, c->flag) == 0)
-				{
-					chosen_cipher = c;
-					matched = 1;
-					break;
-				}
-			}
-			if(!matched)
-			{
-				goto usage;
-			}
-		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: A cipher is required (e.g. -aes-256-cbc)\n");
+		goto exit;
 	}
-
-	if(chosen_cipher == NULL || (K_hex == NULL && !have_passphrase))
+	if(K_hex == NULL && !have_passphrase)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "enc: A passphrase (-k, -kfile, -pass) or key (-K) is required\n");
+		goto exit;
 	}
 
 	cipher_info = mbedtls_cipher_info_from_type(chosen_cipher->type);
@@ -895,6 +888,7 @@ exit:
 	if(fout != NULL && !fout_is_stdout) fclose(fout);
 	if(cipher_ctx_setup) mbedtls_cipher_free(&cipher_ctx);
 	clu_rng_free(&rng);
+	enc_set_passphrase(&o, NULL);
 
 	return exit_code;
 }
