@@ -25,6 +25,9 @@
 #include "mbedtlsclu.h"
 #include "mbedtls/error.h"
 #include "mbedtls/version.h"
+#if defined(MBEDTLS_USE_PSA_CRYPTO)
+#include "psa/crypto.h"
+#endif
 
 #define USAGE \
     "\n usage: mbedtls [utility] [utility options]\n"											\
@@ -47,6 +50,16 @@ int main(int argc, char** argv)
     int exit_code = MBEDTLS_EXIT_FAILURE;
 	int i;
     char *p;
+
+#if defined(MBEDTLS_USE_PSA_CRYPTO)
+	// Once for the whole process; utilities must not init or free PSA themselves
+	psa_status_t status = psa_crypto_init();
+	if(status != PSA_SUCCESS)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Failed to initialize PSA Crypto implementation: %d\n", (int)status);
+		mbedtls_exit(MBEDTLS_EXIT_FAILURE);
+	}
+#endif
 	
 	int launchCA = 0;
 	int launchDHParam = 0;
@@ -168,5 +181,8 @@ usage:
 
 exit:
 	// Each utility reports its own errors
+#if defined(MBEDTLS_USE_PSA_CRYPTO)
+	mbedtls_psa_crypto_free();
+#endif
 	mbedtls_exit(exit_code);
 }

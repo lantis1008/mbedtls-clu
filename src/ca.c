@@ -270,8 +270,7 @@ int ca_main(int argc, char** argv, int argi)
 #endif
     mbedtls_x509write_cert crt;
     mbedtls_mpi serial;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context ctr_drbg;
+    clu_rng rng;
     const char *pers = "ca";
 	
 	char* csr_infile = NULL;
@@ -314,8 +313,7 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_pk_init(&loaded_issuer_key);
     mbedtls_pk_init(&loaded_subject_key);
     mbedtls_mpi_init(&serial);
-    mbedtls_ctr_drbg_init(&ctr_drbg);
-    mbedtls_entropy_init(&entropy);
+    clu_rng_init(&rng);
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     mbedtls_x509_csr_init(&csr);
 #endif
@@ -323,14 +321,6 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_x509_crt_init(&revoke_crt);
     memset(buf, 0, 1024);
 
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    psa_status_t status = psa_crypto_init();
-    if (status != PSA_SUCCESS) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Failed to initialize PSA Crypto implementation: %d\n",
-                        (int) status);
-        goto exit;
-    }
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 	
 	if(argc < 2)
 	{
@@ -785,18 +775,9 @@ usage:
      * 0. Seed the PRNG
      */
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Seeding the random number generator...");
-    fflush(stdout);
-
-    if ((ret = mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy,
-                                     (const unsigned char *) pers,
-                                     strlen(pers))) != 0) {
-        mbedtls_strerror(ret, buf, 1024);
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_ctr_drbg_seed returned %d - %s\n",
-                       ret, buf);
-        goto exit;
+    if ((ret = clu_rng_seed(&rng, pers)) != 0) {
+    	goto exit;
     }
-
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 	
 	if(crtrevoke_in != NULL)
 	{
@@ -952,7 +933,7 @@ usage:
 		fflush(stdout);
 
 		ret = mbedtls_pk_parse_keyfile(&loaded_issuer_key, key_filein,
-									   key_passin, mbedtls_ctr_drbg_random, &ctr_drbg);
+									   key_passin, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 		if (ret != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_parse_keyfile "
@@ -963,7 +944,7 @@ usage:
 		// Check if key and issuer certificate match
 		//
 		if (mbedtls_pk_check_pair(&issuer_crt.pk, issuer_key,
-									mbedtls_ctr_drbg_random, &ctr_drbg) != 0) {
+									mbedtls_ctr_drbg_random, &rng.ctr_drbg) != 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  issuer_key does not match "
 						   "issuer certificate\n\n");
 			goto exit;
@@ -1027,7 +1008,7 @@ usage:
 		fflush(stdout);
 
 		if ((ret = write_crl(&crl, outfile,
-									 mbedtls_ctr_drbg_random, &ctr_drbg)) != 0) {
+									 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_crl -0x%04x - %s\n\n",
 						   (unsigned int) -ret, buf);
@@ -1069,7 +1050,7 @@ usage:
 		else
 		{
 			//serialval = xstrdup(DFL_SERIAL);
-			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &ctr_drbg);
+			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 			mbedtls_mpi_write_file("serial: ", &serial, 16, NULL);
 		}
 		
@@ -1149,7 +1130,7 @@ usage:
 		fflush(stdout);
 
 		ret = mbedtls_pk_parse_keyfile(&loaded_issuer_key, key_filein,
-									   key_passin, mbedtls_ctr_drbg_random, &ctr_drbg);
+									   key_passin, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 		if (ret != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_parse_keyfile "
@@ -1160,7 +1141,7 @@ usage:
 		// Check if key and issuer certificate match
 		//
 		if (mbedtls_pk_check_pair(&issuer_crt.pk, issuer_key,
-									mbedtls_ctr_drbg_random, &ctr_drbg) != 0) {
+									mbedtls_ctr_drbg_random, &rng.ctr_drbg) != 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  issuer_key does not match "
 						   "issuer certificate\n\n");
 			goto exit;
@@ -1674,7 +1655,7 @@ usage:
 		fflush(stdout);
 
 		if ((ret = write_certificate(&crt, outfile,
-									 mbedtls_ctr_drbg_random, &ctr_drbg)) != 0) {
+									 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_certificate -0x%04x - %s\n\n",
 						   (unsigned int) -ret, buf);
@@ -1776,11 +1757,7 @@ exit:
     mbedtls_pk_free(&loaded_subject_key);
     mbedtls_pk_free(&loaded_issuer_key);
     mbedtls_mpi_free(&serial);
-    mbedtls_ctr_drbg_free(&ctr_drbg);
-    mbedtls_entropy_free(&entropy);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    mbedtls_psa_crypto_free();
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
+    clu_rng_free(&rng);
 
     return exit_code;
 }

@@ -55,8 +55,7 @@ int rand_main(int argc, char** argv, int argi)
     int exit_code = MBEDTLS_EXIT_FAILURE;
     int i;
     char *p;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context ctr_drbg;
+    clu_rng rng;
     const char* pers = "rand";
 	
 	int output_format = OUTPUT_FORMAT_HEX;
@@ -66,18 +65,9 @@ int rand_main(int argc, char** argv, int argi)
     /*
      * Set to sane values
      */
-    mbedtls_ctr_drbg_init(&ctr_drbg);
-    mbedtls_entropy_init(&entropy);
+    clu_rng_init(&rng);
 	mbedtls_mpi_init(&randval);
 	
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    psa_status_t status = psa_crypto_init();
-    if (status != PSA_SUCCESS) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Failed to initialize PSA Crypto implementation: %d\n",
-                        (int) status);
-        goto exit;
-    }
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 	
 	if(argc < 2)
 	{
@@ -117,21 +107,14 @@ usage:
      * 0. Seed the PRNG
      */
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Seeding the random number generator...");
-    fflush(stdout);
-
-    if ((ret = mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy,
-                                     (const unsigned char *) pers,
-                                     strlen(pers))) != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_ctr_drbg_seed returned %d", ret);
-        goto exit;
+    if ((ret = clu_rng_seed(&rng, pers)) != 0) {
+    	goto exit;
     }
-
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 	
 	/*
      * 1. Generate random bytes
      */
-	mbedtls_mpi_fill_random(&randval, numbytes, mbedtls_ctr_drbg_random, &ctr_drbg);
+	mbedtls_mpi_fill_random(&randval, numbytes, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
 	mbedtls_mpi_write_file("", &randval, output_format, NULL);
 
     exit_code = MBEDTLS_EXIT_SUCCESS;
@@ -139,11 +122,7 @@ usage:
 exit:
 
 	mbedtls_mpi_free(&randval);
-    mbedtls_ctr_drbg_free(&ctr_drbg);
-    mbedtls_entropy_free(&entropy);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    mbedtls_psa_crypto_free();
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
+    clu_rng_free(&rng);
 
     return exit_code;
 }

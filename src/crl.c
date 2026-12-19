@@ -77,8 +77,6 @@ int crl_main(int argc, char** argv, int argi)
     char *p;
     mbedtls_x509_crl crl;
     mbedtls_x509_crt cacert;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context ctr_drbg;
 
 	int text = 0;
 	int noout = 0;
@@ -94,19 +92,9 @@ int crl_main(int argc, char** argv, int argi)
     /*
      * Set to sane values
      */
-    mbedtls_ctr_drbg_init(&ctr_drbg);
-    mbedtls_entropy_init(&entropy);
 	mbedtls_x509_crl_init(&crl);
 	mbedtls_x509_crt_init(&cacert);
 
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    psa_status_t status = psa_crypto_init();
-    if (status != PSA_SUCCESS) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Failed to initialize PSA Crypto implementation: %d\n",
-                        (int) status);
-        goto exit;
-    }
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 
 	if(argc < 2)
 	{
@@ -359,11 +347,6 @@ exit:
 
 	mbedtls_x509_crl_free(&crl);
 	mbedtls_x509_crt_free(&cacert);
-    mbedtls_ctr_drbg_free(&ctr_drbg);
-    mbedtls_entropy_free(&entropy);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    mbedtls_psa_crypto_free();
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 
     return exit_code;
 }

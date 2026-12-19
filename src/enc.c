@@ -308,8 +308,7 @@ int enc_main(int argc, char** argv, int argi)
 	int exit_code = MBEDTLS_EXIT_FAILURE;
 	int i;
 	char* p;
-	mbedtls_entropy_context entropy;
-	mbedtls_ctr_drbg_context ctr_drbg;
+	clu_rng rng;
 	mbedtls_cipher_context_t cipher_ctx;
 	const char* pers = "enc";
 	int cipher_ctx_setup = 0;
@@ -350,18 +349,9 @@ int enc_main(int argc, char** argv, int argi)
 	int salt_from_stream; /* decrypting, salted, but -S not given: must read
 	                        * the header before the key can be derived */
 
-	mbedtls_ctr_drbg_init(&ctr_drbg);
-	mbedtls_entropy_init(&entropy);
+	clu_rng_init(&rng);
 	mbedtls_cipher_init(&cipher_ctx);
 
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-	psa_status_t status = psa_crypto_init();
-	if (status != PSA_SUCCESS) {
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Failed to initialize PSA Crypto implementation: %d\n",
-						(int) status);
-		goto exit;
-	}
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 
 	if(argc < 2)
 	{
@@ -599,12 +589,10 @@ usage:
 		}
 		else if(!do_decrypt)
 		{
-			if ((ret = mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy,
-											 (const unsigned char*) pers, strlen(pers))) != 0) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"mbedtls_ctr_drbg_seed returned %d\n", ret);
+			if ((ret = clu_rng_seed(&rng, pers)) != 0) {
 				goto exit;
 			}
-			if ((ret = mbedtls_ctr_drbg_random(&ctr_drbg, salt, SALT_LEN)) != 0) {
+			if ((ret = mbedtls_ctr_drbg_random(&rng.ctr_drbg, salt, SALT_LEN)) != 0) {
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"mbedtls_ctr_drbg_random returned %d\n", ret);
 				goto exit;
 			}
@@ -906,11 +894,7 @@ exit:
 	if(fin != NULL && !fin_is_stdin) fclose(fin);
 	if(fout != NULL && !fout_is_stdout) fclose(fout);
 	if(cipher_ctx_setup) mbedtls_cipher_free(&cipher_ctx);
-	mbedtls_ctr_drbg_free(&ctr_drbg);
-	mbedtls_entropy_free(&entropy);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-	mbedtls_psa_crypto_free();
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
+	clu_rng_free(&rng);
 
 	return exit_code;
 }

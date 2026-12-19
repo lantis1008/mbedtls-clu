@@ -83,6 +83,18 @@ extern int log_level;
 /* Log "<what> failed: <mbedtls error text>" at ERR level */
 void clu_err(int ret, const char* what);
 
+/* Entropy source + CTR-DRBG, used by every utility that needs randomness */
+typedef struct clu_rng {
+	mbedtls_entropy_context entropy;
+	mbedtls_ctr_drbg_context ctr_drbg;
+} clu_rng;
+
+/* Initialise the contexts; always pair with clu_rng_free(), seeded or not */
+void clu_rng_init(clu_rng* rng);
+/* Seed the DRBG from the entropy pool. Logs and returns the error on failure */
+int clu_rng_seed(clu_rng* rng, const char* pers);
+void clu_rng_free(clu_rng* rng);
+
 typedef struct conf_req_csr_parameters {
 	char* default_bits;
 	char* default_keyfile;

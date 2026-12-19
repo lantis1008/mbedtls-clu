@@ -31,6 +31,32 @@ void clu_err(int ret, const char* what)
 	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s failed: %s (-0x%04x)\n", what, buf, (unsigned int)-ret);
 }
 
+void clu_rng_init(clu_rng* rng)
+{
+	mbedtls_entropy_init(&rng->entropy);
+	mbedtls_ctr_drbg_init(&rng->ctr_drbg);
+}
+
+int clu_rng_seed(clu_rng* rng, const char* pers)
+{
+	int ret;
+
+	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Seeding the random number generator...\n");
+	ret = mbedtls_ctr_drbg_seed(&rng->ctr_drbg, mbedtls_entropy_func, &rng->entropy,
+								(const unsigned char*)pers, strlen(pers));
+	if(ret != 0)
+	{
+		clu_err(ret, "Seeding the random number generator");
+	}
+	return ret;
+}
+
+void clu_rng_free(clu_rng* rng)
+{
+	mbedtls_ctr_drbg_free(&rng->ctr_drbg);
+	mbedtls_entropy_free(&rng->entropy);
+}
+
 int print_mpi_inthex_text(mbedtls_mpi* X, char* heading)
 {
 	int ret = 0;

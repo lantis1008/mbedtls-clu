@@ -211,8 +211,7 @@ int dhparam_main(int argc, char** argv, int argi)
 	int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
 	mbedtls_mpi G, P, Q;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context ctr_drbg;
+    clu_rng rng;
     const char* pers = "dhparam";
     int nbits = DFL_BITS;
     int i;
@@ -227,8 +226,7 @@ int dhparam_main(int argc, char** argv, int argi)
 	int nbits_given = 0;
 
 	mbedtls_mpi_init(&G); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
-    mbedtls_ctr_drbg_init(&ctr_drbg);
-    mbedtls_entropy_init(&entropy);
+    clu_rng_init(&rng);
 	
 	if(argc < 3)
 	{
@@ -380,20 +378,16 @@ usage:
 		}
 
 		mbedtls_printf("Generating DH parameters, %d bit long safe prime\n", nbits);
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Seeding the random number generator...");
-		if ((ret = mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy,
-										 (const unsigned char *) pers,
-										 strlen(pers))) != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_ctr_drbg_seed returned %d\n", ret);
+		if ((ret = clu_rng_seed(&rng, pers)) != 0) {
 			goto exit;
 		}
 
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n  . Generating the modulus, please wait...");
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Generating the modulus, please wait...");
 		fflush(stdout);
 
 		//Generate the prime number. This can take a long time...
 		if ((ret = mbedtls_mpi_gen_prime(&P, nbits, 1,
-										 mbedtls_ctr_drbg_random, &ctr_drbg)) != 0) {
+										 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_gen_prime returned %d\n\n", ret);
 			goto exit;
 		}
@@ -412,7 +406,7 @@ usage:
 			goto exit;
 		}
 
-		if ((ret = mbedtls_mpi_is_prime_ext(&Q, 50, mbedtls_ctr_drbg_random, &ctr_drbg)) != 0) {
+		if ((ret = mbedtls_mpi_is_prime_ext(&Q, 50, mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_is_prime returned %d\n\n", ret);
 			goto exit;
 		}
@@ -505,8 +499,7 @@ usage:
 
 exit:
 	mbedtls_mpi_free(&G); mbedtls_mpi_free(&P); mbedtls_mpi_free(&Q);
-    mbedtls_ctr_drbg_free(&ctr_drbg);
-    mbedtls_entropy_free(&entropy);
+    clu_rng_free(&rng);
 	
 	return exit_code;
 }

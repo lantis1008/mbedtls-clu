@@ -386,8 +386,7 @@ int genpkey_main(int argc, char** argv, int argi)
 	char buf[1024];
 	int i;
 	char *p, *q;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context ctr_drbg;
+    clu_rng rng;
     const char* pers = "genpkey";
 #if defined(MBEDTLS_ECP_C)
     const mbedtls_ecp_curve_info *curve_info;
@@ -402,18 +401,9 @@ int genpkey_main(int argc, char** argv, int argi)
 	int use_dev_random = DFL_USE_DEV_RANDOM;
 	
     mbedtls_pk_init(&key);
-    mbedtls_ctr_drbg_init(&ctr_drbg);
-    mbedtls_entropy_init(&entropy);
+    clu_rng_init(&rng);
     memset(buf, 0, sizeof(buf));
 	
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    psa_status_t status = psa_crypto_init();
-    if (status != PSA_SUCCESS) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Failed to initialize PSA Crypto implementation: %d\n",
-                        (int) status);
-        goto exit;
-    }
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
 	
 	if(argc < 2)
 	{
@@ -565,16 +555,12 @@ usage:
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ec_param_enc: %s\n", (ec_curve_paramenc == FORMAT_NAMED_CURVE ? "named curve" : "explicit"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"usedevrandom: %d\n", use_dev_random);
 	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Seeding the random number generator...");
-	fflush(stdout);
-
 #if defined(MBEDTLS_FS_IO)
     if (use_dev_random) {
-        if ((ret = mbedtls_entropy_add_source(&entropy, dev_random_entropy_poll,
+        if ((ret = mbedtls_entropy_add_source(&rng.entropy, dev_random_entropy_poll,
                                               NULL, DEV_RANDOM_THRESHOLD,
                                               MBEDTLS_ENTROPY_SOURCE_STRONG)) != 0) {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_entropy_add_source returned -0x%04x\n",
-                           (unsigned int) -ret);
+            clu_err(ret, "Adding /dev/random as an entropy source");
             goto exit;
         }
 
@@ -583,13 +569,9 @@ usage:
     }
 #endif /* MBEDTLS_FS_IO */
 
-	if ((ret = mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy,
-                                     (const unsigned char *) pers,
-                                     strlen(pers))) != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_ctr_drbg_seed returned -0x%04x\n",
-                       (unsigned int) -ret);
-        goto exit;
-    }
+	if ((ret = clu_rng_seed(&rng, pers)) != 0) {
+		goto exit;
+	}
 	
 	/*
      * 1.1. Generate the key
@@ -605,7 +587,7 @@ usage:
 	
 #if defined(MBEDTLS_RSA_C) && defined(MBEDTLS_GENPRIME)
     if (algo == MBEDTLS_PK_RSA) {
-        ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(key), mbedtls_ctr_drbg_random, &ctr_drbg,
+        ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(key), mbedtls_ctr_drbg_random, &rng.ctr_drbg,
                                   rsa_keysize, 65537);
         if (ret != 0) {
             mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_rsa_gen_key returned -0x%04x",
@@ -618,7 +600,7 @@ usage:
     if (algo == MBEDTLS_PK_ECKEY) {
         ret = mbedtls_ecp_gen_key((mbedtls_ecp_group_id) ec_curve,
                                   mbedtls_pk_ec(key),
-                                  mbedtls_ctr_drbg_random, &ctr_drbg);
+                                  mbedtls_ctr_drbg_random, &rng.ctr_drbg);
         if (ret != 0) {
             mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_ecp_gen_key returned -0x%04x",
                            (unsigned int) -ret);
@@ -701,11 +683,7 @@ usage:
 exit:
 
     mbedtls_pk_free(&key);
-    mbedtls_ctr_drbg_free(&ctr_drbg);
-    mbedtls_entropy_free(&entropy);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    mbedtls_psa_crypto_free();
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
+    clu_rng_free(&rng);
 
     return exit_code;
 }
