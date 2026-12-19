@@ -98,25 +98,17 @@ place to record the next one found.
   Non-base64 mode streams properly and handles arbitrarily large files;
   `-a` is realistically used for smaller, text-embeddable payloads anyway.
   A deliberate v1 scope/complexity tradeoff, not a silent gap.
-- **`enc -pass` only supports the `pass:literal` and `file:path` schemes**,
-  not OpenSSL's `env:`/`fd:`/interactive-`stdin:` sources — lower value
-  for a file-based CLI tool, and `-k`/`-kfile` already cover the common
-  cases directly.
-- **No utility falls back to writing to stdout when `-out` is omitted.**
-  Real OpenSSL defaults `-out` to stdout across most subcommands — e.g.
-  `openssl dhparam -in x.pem -check` (no `-out`, no `-noout`) both reports
-  the check result *and* prints the PEM to stdout. mbedtls-clu's output
-  path always goes through `fopen(outfile, ...)`-style writers with no
-  such fallback, so the equivalent mbedtls-clu invocation only reports the
-  check result — nothing is written anywhere, silently, rather than
-  appearing on stdout. `dhparam_main` accounts for this deliberately (skips
-  the write step entirely rather than trying to `fopen(NULL, ...)`), but
-  it's a real, tool-wide gap from OpenSSL's convention, not just a
-  `dhparam` quirk. **`enc` is the one deliberate exception**: it reads from
-  stdin / writes to stdout when `-in`/`-out` are omitted, matching real
-  `openssl enc`, because piping is central to how `enc` is actually used
-  (backup/transport pipelines) in a way it isn't for the cert/key/CRL
-  tools above.
+- **Pass phrase sources (`-pass`, `-passin`) support `pass:`, `file:` and
+  `env:`**, not OpenSSL's `fd:` or interactive `stdin` — lower value for a
+  file-based CLI tool.
+- **With `-out`, `-text` output still goes to stdout.** When `-out` is
+  omitted, `genpkey`, `dhparam`, `req`, `ca` and `crl` write to stdout as
+  OpenSSL does, with `-text` output in OpenSSL's order (`genpkey`: key then
+  text; `dhparam`: text then parameters; `crl`: fields then CRL). But when
+  `-out` is given, OpenSSL writes the `-text` output into that file too,
+  while mbedtls-clu prints it to stdout and writes only the key or
+  parameters to the file. The text printers write straight to stdout, so
+  matching this needs them to take an output stream.
 - **`req -in <csr>` is display-only.** It parses the CSR and prints its
   summary (subject, key size, signature algorithm) via
   `mbedtls_x509_csr_info`, but is never fed into `-x509` conversion or any

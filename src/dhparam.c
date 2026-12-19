@@ -49,7 +49,7 @@ int dhparam_main(void)
 	"    -in infile				Input file\n"														\
 	"    -check					Check for valid/safe DH Params\n"									\
 	"\n\n Output options:\n"																		\
-	"    -out outfile			Output file\n"														\
+	"    -out outfile			Output file (default: stdout)\n"														\
 	"    -outform PEM|DER		Output format, DER or PEM\n"										\
 	"    -text					Prints a text form of the DH parameters\n"							\
 	"    -noout					Don't output any DH parameters\n"									\
@@ -151,7 +151,8 @@ int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_for
 		{
 			ret = print_mpi_inthex_text(G, "G");
 		}
-		if(ret == 0)
+		// To stdout, the PEM written below follows the text directly
+		if(ret == 0 && output_file != NULL)
 		{
 			mbedtls_printf("%s\n", pem);
 		}
@@ -225,12 +226,6 @@ int dhparam_main(int argc, char** argv, int argi)
 		nbits_given = 1;
 	}
 
-	if(outfile == NULL && !noout && !check)
-	{
-		clu_usage(USAGE, 0);
-		goto exit;
-	}
-	
 	if(noout)
 	{
 		text = 0;
@@ -287,7 +282,7 @@ int dhparam_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		mbedtls_printf("Generating DH parameters, %d bit long safe prime\n", nbits);
+		fprintf(stderr, "Generating DH parameters, %d bit long safe prime\n", nbits);
 		if ((ret = clu_rng_seed(&rng, pers)) != 0) {
 			goto exit;
 		}
@@ -332,7 +327,7 @@ int dhparam_main(int argc, char** argv, int argi)
 		int n = mbedtls_mpi_bitlen(&P);
 		if (n < 512 || n > 10000) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Invalid DHM modulus size\n\n");
-			mbedtls_printf("DH parameters not OK\n");
+			fprintf(stderr, "DH parameters not OK\n");
 			goto exit;
 		}
 
@@ -341,7 +336,7 @@ int dhparam_main(int argc, char** argv, int argi)
 		if(n != 1)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_get_bit returned %d\n\n", n);
-			mbedtls_printf("DH parameters not OK\n");
+			fprintf(stderr, "DH parameters not OK\n");
 			goto exit;
 		}
 
@@ -349,27 +344,29 @@ int dhparam_main(int argc, char** argv, int argi)
 		// Must be > 1
 		if ((ret = mbedtls_mpi_cmp_int(&G, 1)) <= 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_cmp_int returned %d\n\n", ret);
-			mbedtls_printf("DH parameters not OK\n");
+			fprintf(stderr, "DH parameters not OK\n");
 			goto exit;
 		}
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n  . Checking DHM modulus P > generator G...");
 		if ((ret = mbedtls_mpi_cmp_mpi(&P, &G)) <= 0) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_cmp_mpi returned %d\n\n", ret);
-			mbedtls_printf("DH parameters not OK\n");
+			fprintf(stderr, "DH parameters not OK\n");
 			goto exit;
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 
-		mbedtls_printf("DH parameters appear to be OK\n");
+		fprintf(stderr, "DH parameters appear to be OK\n");
 	}
 
-	if(!noout && outfile != NULL)
+	// Without -out the parameters go to stdout, as with openssl
+	if(!noout)
 	{
 		// Write the values out
 #ifdef DEBUG
 		// START DEBUG PRINT TO FILE
 		FILE* fout;
+		if(outfile != NULL) {
 		char* debugoutfile = clu_strcat(2, outfile, ".debug");
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Exporting the debug values in %s...", debugoutfile);
 		fflush(stdout);
@@ -388,10 +385,11 @@ int dhparam_main(int argc, char** argv, int argi)
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n\n");
 		fclose(fout);
+		}
 		// END DEBUG PRINT TO FILE
 #endif
 
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Exporting the values in %s...", outfile);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Exporting the values to %s...", (outfile ? outfile : "stdout"));
 		fflush(stdout);
 
 		if((ret = write_dhm_params(&G, &P, text, output_format, outfile)) != 0) {

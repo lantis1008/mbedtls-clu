@@ -9,6 +9,6 @@ assert_exit_zero "$LAST_EXIT" "generating the input params should exit 0"
 
 run_clu dhparam -in orig.pem -check -out checked.pem
 assert_exit_zero "$LAST_EXIT" "dhparam -in ... -check -out ... should exit 0"
-assert_contains "$LAST_STDOUT" "OK" "-check should still report the params are OK"
+assert_contains "$LAST_STDERR" "OK" "-check should still report the params are OK on stderr"
 
 assert_files_equal orig.pem checked.pem "-check combined with -out should still write the (validated) params through"

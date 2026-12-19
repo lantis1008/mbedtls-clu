@@ -67,7 +67,7 @@
     "    -newkey val			Generate new key with [<alg>:]<nbits> or <alg>[:<file>] or param:<file>\n"								\
     "    -keyout outfile		File to write private key to\n"																			\
 	"\n\n Output options:\n"																											\
-	"    -out outfile			Output file\n"																							\
+	"    -out outfile			Output file (default: stdout)\n"																							\
 	"    -outform PEM|DER		Output format (DER or PEM)\n"																			\
 	"    -text					Print the certificate request in text\n"																\
 	"    -*						Message Digest (MD) (default SHA256)\n"																	\
@@ -310,7 +310,8 @@ int req_main(int argc, char** argv, int argi)
 			subject_name = xstrdup(subj_in);
 		}
 	}
-	if(outfile == NULL && csr_infile == NULL)
+	// Without -out the output goes to stdout, as with openssl
+	if(argc <= argi)
 	{
 		clu_usage(USAGE, 0);
 		goto exit;

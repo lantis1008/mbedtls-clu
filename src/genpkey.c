@@ -110,7 +110,7 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
     "    -pkeyopt val			Set the public key algorithm option as opt:value\n"					\
     USAGE_DEV_RANDOM																				\
 	"\n\n Output options:\n"																		\
-	"    -out outfile			Output file\n"														\
+	"    -out outfile			Output file (default: stdout)\n"														\
 	"    -outform PEM|DER		Output format (DER or PEM)\n"										\
 	"    -pass val				UNSUPPORTED Output file pass phrase source\n"						\
 	"    -text					Print the private key in text\n"									\
@@ -244,16 +244,26 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
         return -1;
     }
 	
+	// To stdout the key comes first, then any text (as openssl orders it)
+	if(output_file == NULL && clu_write_der_blob(NULL, format, label, der, len) != 0)
+	{
+		free(buf);
+		return -1;
+	}
+
 	if(textout)
 	{
 		char* pem = NULL;
-		if(format == FORMAT_PEM && (ret = clu_pem_encode(label, der, len, &pem)) != 0)
+		if(format == FORMAT_PEM && output_file != NULL && (ret = clu_pem_encode(label, der, len, &pem)) != 0)
 		{
 			clu_err(ret, "PEM encoding");
 			free(buf);
 			return -1;
 		}
-		mbedtls_printf("\n%s\n", (pem == NULL ? "" : pem));
+		if(pem != NULL)
+		{
+			mbedtls_printf("\n%s\n", pem);
+		}
 		free(pem);
 		if(mbedtls_pk_get_type(key) == MBEDTLS_PK_RSA)
 		{
@@ -367,7 +377,7 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
 		}
 	}
 
-    ret = clu_write_der_blob(output_file, format, label, der, len);
+    ret = (output_file != NULL ? clu_write_der_blob(output_file, format, label, der, len) : 0);
     free(buf);
     return (ret == 0 ? 0 : -1);
 }
@@ -514,11 +524,6 @@ int genpkey_main(int argc, char** argv, int argi)
 			goto exit;
 		case CLU_OPTS_ERROR:
 			goto exit;
-	}
-	if(outfile == NULL)
-	{
-		genpkey_usage(0);
-		goto exit;
 	}
 	algo = o.algo;
 	rsa_keysize = o.rsa_keysize;

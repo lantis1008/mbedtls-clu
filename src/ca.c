@@ -52,7 +52,7 @@
     "    -help					Display this summary\n"														\
     "    -in infile				The input cert request\n"													\
     "    -inform PEM|DER		CSR input format (DER or PEM); default PEM\n"								\
-    "    -out outfile			Output file\n"								\
+    "    -out outfile			Output file (default: stdout)\n"								\
 	"\n\n Configuration options:\n"																			\
     "    -config infile			Filepath to config file\n"													\
     "							NOTE: Command line parameters will override any config file equivalents\n"	\
@@ -362,8 +362,8 @@ int ca_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Use -days or -startdate/-enddate, not both\n");
 		goto exit;
 	}
-	if(((outfile == NULL || csr_infile == NULL) && crtrevoke_in == NULL && !gencrl) ||
-		(gencrl && outfile == NULL))
+	// Without -out the certificate or CRL goes to stdout, as with openssl
+	if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl)
 	{
 		clu_usage(USAGE, 0);
 		goto exit;

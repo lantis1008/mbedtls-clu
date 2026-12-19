@@ -35,9 +35,9 @@
     "\n\n General options:\n"																\
     "    -help					Display this summary\n"										\
 	"    -in infile				CRL input file (PEM or DER, auto-detected)\n"				\
-	"    -out outfile			Write the parsed CRL back out (PEM by default)\n"			\
+	"    -out outfile			Write the CRL to a file (default: stdout)\n"			\
 	"    -outform PEM|DER		Output format for -out (default PEM)\n"						\
-	"    -noout					Don't write -out (only print requested fields)\n"			\
+	"    -noout					Don't output the CRL (only print requested fields)\n"			\
 	"\n\n CRL printing options:\n"															\
 	"    -text					Print the CRL in text form\n"								\
 	"    -issuer				Print the issuer DN\n"										\
@@ -231,7 +231,7 @@ int crl_main(int argc, char** argv, int argi)
 
 		if(verify_ok)
 		{
-			mbedtls_printf("verify OK\n");
+			fprintf(stderr, "verify OK\n");
 		}
 		else
 		{
@@ -240,7 +240,8 @@ int crl_main(int argc, char** argv, int argi)
 		}
 	}
 
-	if(!noout && crlfile_out != NULL)
+	// Without -out the CRL goes to stdout unless -noout, as with openssl
+	if(!noout)
 	{
 		if(clu_write_der_blob(crlfile_out, output_format, "X509 CRL", crl.raw.p, crl.raw.len) != 0)
 		{

@@ -7,4 +7,4 @@ assert_exit_zero "$LAST_EXIT" "ca -gencrl should exit 0"
 
 run_clu crl -in crl.pem -verify -CAfile ca.cert.pem
 assert_exit_zero "$LAST_EXIT" "crl -verify against the correct CA should exit 0"
-assert_contains "$LAST_STDOUT" "verify OK" "should report verify OK"
+assert_contains "$LAST_STDERR" "verify OK" "should report verify OK on stderr, as openssl does"
