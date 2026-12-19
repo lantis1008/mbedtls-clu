@@ -51,8 +51,7 @@
     "    -help					Display this summary\n"																					\
     "    -config infile			Filepath to config file\n"																				\
     "							NOTE: Command line parameters will override any config file equivalents\n"								\
-    "							Config file can also be set through environment variables\n"											\
-    "							NOTE: Environment variable config file will override command line\n"									\
+    "							If omitted, MBEDTLS_CONF (or OPENSSL_CONF) is used\n"											\
 	"    -in infile				X.509 request input file\n"																				\
 	"\n\n Certificate options:\n"																										\
     "    -new					New request\n"																							\
@@ -262,12 +261,8 @@ int req_main(int argc, char** argv, int argi)
 	char* outfile = NULL;
 	int output_format = FORMAT_PEM;
 	
-	char* conffile = NULL;
+	const char* conffile = NULL;
 	char* conffilein = NULL;
-	char* mbedtls_env_conf = NULL;
-#ifdef OPENSSL_ENV_CONF_COMPAT
-	char* openssl_env_conf = NULL;
-#endif
 	
 	char* subject_name = NULL;
 	char* key_filein = NULL;
@@ -524,29 +519,7 @@ usage:
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey_outfile: %s\n", newkey_outfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: conffile: %s\n", conffilein);
 	
-	// Check if the ENV has a config file defined
-	mbedtls_env_conf = getenv(MBEDTLS_ENV_CONF);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"env: mbedtls_conf: %s\n", mbedtls_env_conf);
-#ifdef OPENSSL_ENV_CONF_COMPAT
-	openssl_env_conf = getenv(OPENSSL_ENV_CONF);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"env: openssl_conf: %s\n", openssl_env_conf);
-#endif
-	if(mbedtls_env_conf != NULL)
-	{
-		conffile = mbedtls_env_conf;
-	}
-#ifdef OPENSSL_ENV_CONF_COMPAT
-	else if(openssl_env_conf != NULL)
-	{
-		conffile = openssl_env_conf;
-	}
-#endif
-	else
-	{
-		conffile = conffilein;
-	}
-	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final conffile: %s\n", conffile);
+	conffile = clu_resolve_config(conffilein);
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Parsing the config file...");
 	if((ret = parse_config_file(conffile, REQ_TYPE_CSR, (void*)(&req_params))) != 0)

@@ -164,7 +164,25 @@ void initialise_conf_req_crt_parameters(conf_req_crt_parameters* X)
 	return;
 }
 
-int read_config_file(char* conffile, char*** contents, unsigned long* lines)
+const char* clu_resolve_config(const char* cli_conf)
+{
+	const char* conf = cli_conf;
+
+	if(conf == NULL)
+	{
+		conf = getenv(MBEDTLS_ENV_CONF);
+	}
+#ifdef OPENSSL_ENV_CONF_COMPAT
+	if(conf == NULL)
+	{
+		conf = getenv(OPENSSL_ENV_CONF);
+	}
+#endif
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final conffile: %s\n", (conf == NULL ? "(none)" : conf));
+	return conf;
+}
+
+int read_config_file(const char* conffile, char*** contents, unsigned long* lines)
 {
 	int ret = 0;
 	char** filecontents = NULL;
@@ -317,7 +335,7 @@ int parse_x509_extensions(char** contents, int start_line, int end_line, int req
 	return ret;
 }
 
-int parse_config_file(char* conffile, int reqtype, void* void_params)
+int parse_config_file(const char* conffile, int reqtype, void* void_params)
 {
 	int ret = 0;
 	char** contents = NULL;
