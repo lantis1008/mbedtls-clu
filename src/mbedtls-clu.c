@@ -36,7 +36,8 @@
     "    version				Display the version\n\n"										\
     "    ca						Mini Certificate Authority\n"									\
     "    dhparam				Generate Diffie-Hellman Parameters\n"							\
-    "    genpkey				Generate Private Keys\n"										\
+    "    genpkey				Generate Private Keys\n"											\
+    "    rand					Generate random bytes\n"										\
     "    req					Generate Certificates and Certificate Signing Requests\n"		\
     "    x509					Certificate display\n"											\
     "    crl					CRL display and verification\n"								\
@@ -48,8 +49,6 @@
 int main(int argc, char** argv)
 {
     int exit_code = MBEDTLS_EXIT_FAILURE;
-	int i;
-    char *p;
 
 #if defined(MBEDTLS_USE_PSA_CRYPTO)
 	// Once for the whole process; utilities must not init or free PSA themselves
@@ -61,123 +60,48 @@ int main(int argc, char** argv)
 	}
 #endif
 	
-	int launchCA = 0;
-	int launchDHParam = 0;
-	int launchGenPKey = 0;
-	int launchRand = 0;
-	int launchReq = 0;
-	int launchX509 = 0;
-	int launchCRL = 0;
-	int launchEnc = 0;
-	
-	if(argc < 2)
+	static const struct {
+		const char* name;
+		int (*main)(int argc, char** argv, int argi);
+	} utilities[] = {
+		{ "ca",      ca_main },
+		{ "crl",     crl_main },
+		{ "dhparam", dhparam_main },
+		{ "enc",     enc_main },
+		{ "genpkey", genpkey_main },
+		{ "rand",    rand_main },
+		{ "req",     req_main },
+		{ "x509",    x509_main },
+	};
+	const char* cmd = (argc > 1 ? argv[1] : NULL);
+
+	if(cmd == NULL)
 	{
-usage:
-		mbedtls_printf(USAGE);
+		clu_usage(USAGE, 0);
 		goto exit;
 	}
-	
-	for(i = 1; i < argc; i++)
+	if(strcmp(cmd, "help") == 0 || strcmp(cmd, "-help") == 0)
 	{
-		p = argv[i];
-		
-		if(strcmp(p,"help") == 0)
+		clu_usage(USAGE, 1);
+		exit_code = MBEDTLS_EXIT_SUCCESS;
+		goto exit;
+	}
+	if(strcmp(cmd, "version") == 0)
+	{
+		mbedtls_printf("MbedTLS-CLU %s (Library: %s)\n", MBEDTLSCLU_VERSION, MBEDTLS_VERSION_STRING_FULL);
+		exit_code = MBEDTLS_EXIT_SUCCESS;
+		goto exit;
+	}
+	for(size_t u = 0; u < sizeof(utilities) / sizeof(utilities[0]); u++)
+	{
+		if(strcmp(cmd, utilities[u].name) == 0)
 		{
-			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		if(strcmp(p,"version") == 0)
-		{
-			mbedtls_printf("MbedTLS-CLU %s (Library: %s)\n",MBEDTLSCLU_VERSION,MBEDTLS_VERSION_STRING_FULL);
-		}
-		else if(strcmp(p,"ca") == 0)
-		{
-			launchCA = 1;
-			break;
-		}
-		else if(strcmp(p,"dhparam") == 0)
-		{
-			launchDHParam = 1;
-			break;
-		}
-		else if(strcmp(p,"genpkey") == 0)
-		{
-			launchGenPKey = 1;
-			break;
-		}
-		else if(strcmp(p,"rand") == 0)
-		{
-			launchRand = 1;
-			break;
-		}
-		else if(strcmp(p,"req") == 0)
-		{
-			launchReq = 1;
-			break;
-		}
-		else if(strcmp(p,"x509") == 0)
-		{
-			launchX509 = 1;
-			break;
-		}
-		else if(strcmp(p,"crl") == 0)
-		{
-			launchCRL = 1;
-			break;
-		}
-		else if(strcmp(p,"enc") == 0)
-		{
-			launchEnc = 1;
-			break;
-		}
-		else
-		{
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG, "Calling %s...\n", cmd);
+			exit_code = utilities[u].main(argc, argv, 2);
+			goto exit;
 		}
 	}
-	
-	if(launchCA)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling ca...\n");
-		exit_code = ca_main(argc, argv, i+1);
-	}
-	else if(launchDHParam)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling dhparam...\n");
-		exit_code = dhparam_main(argc, argv, i+1);
-	}
-	else if(launchGenPKey)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling genpkey...\n");
-		exit_code = genpkey_main(argc, argv, i+1);
-	}
-	else if(launchRand)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling rand...\n");
-		exit_code = rand_main(argc, argv, i+1);
-	}
-	else if(launchReq)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling req...\n");
-		exit_code = req_main(argc, argv, i+1);
-	}
-	else if(launchX509)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling x509...\n");
-		exit_code = x509_main(argc, argv, i+1);
-	}
-	else if(launchCRL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling crl...\n");
-		exit_code = crl_main(argc, argv, i+1);
-	}
-	else if(launchEnc)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling enc...\n");
-		exit_code = enc_main(argc, argv, i+1);
-	}
-
-    //exit_code = MBEDTLS_EXIT_SUCCESS;
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Invalid command '%s'; type \"help\" for a list.\n", cmd);
 
 exit:
 	// Each utility reports its own errors
