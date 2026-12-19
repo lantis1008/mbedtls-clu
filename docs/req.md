@@ -24,7 +24,7 @@ mbedtls-clu req [options]
 | `-set_serial` | `val` | Serial number for the certificate (`-x509` only); **base-10 only**, no `0x` hex form |
 | `-subj` | `val` | Set/override the subject — mbedtls native `type=value,type=value` form, or OpenSSL `/type=value/type=value` slash form (auto-detected) |
 | `-key` | `val` | Existing private key file to sign with |
-| `-newkey` | `val` | Generate a new key: **`rsa:<nbits>` only** — see gap below |
+| `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), or `ec:<paramfile>` (an `openssl ecparam` file, PEM or DER, named curve only) |
 | `-keyout` | `outfile` | File to write the newly-generated private key to (required with `-newkey`) |
 | `-passin` | `val` | Private key password source (parsed, plumbed through to key parsing) |
 | `-out` | `outfile` | Output file |
@@ -112,18 +112,9 @@ complete example config).
 Full details and rationale in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **`-newkey` without `-config` fails.** `req_main` requires either `-key`
-  or `-config`'s `[req] default_keyfile` to be set *before* it ever reaches
-  the `-newkey` key-generation step — so `-newkey rsa:2048 -keyout key.pem`
-  with no `-key` and no `-config` exits to usage immediately, even though
-  `-keyout` was correctly supplied. **Workaround**: pass any `-config` file
-  with `default_keyfile` set to any placeholder value (its actual value is
-  never used when `-newkey` is also given) — see the example above.
-- **`-newkey` only supports `rsa:<nbits>`.** The usage text advertises
-  `[<alg>:]<nbits>` or `<alg>[:<file>]` or `param:<file>`, but the
-  implementation only recognizes the literal form `rsa:<nbits>`
-  (1024–`MBEDTLS_MPI_MAX_BITS`); anything else, including `ec:...`, is a
-  usage error. Use `genpkey` + `-key` as a two-step alternative for EC.
+- **`-newkey` supports `rsa[:bits]` and `ec:<paramfile>` only.** Explicit
+  EC parameters, a certificate as the parameter file, `param:<file>` and
+  `-pkeyopt` are not supported.
 - **No digest default in practice.** Despite the usage text claiming
   SHA-256 is the default, there is no actual fallback if neither a
   `-<digest>` flag nor `[req] default_md` is set — `req` exits to usage.

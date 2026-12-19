@@ -625,9 +625,8 @@ int ca_main(int argc, char** argv, int argi)
 				goto exit;
 			}
 		}
-		else if((ret = mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0)
+		else if((ret = clu_random_serial(&serial, &rng)) != 0)
 		{
-			clu_err(ret, "Generating a serial");
 			goto exit;
 		}
 		

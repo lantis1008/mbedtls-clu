@@ -135,18 +135,37 @@ int print_mpi_hex_text(mbedtls_mpi* X, char* heading)
 	return ret;
 }
 
+int clu_random_serial(mbedtls_mpi* serial, clu_rng* rng)
+{
+	int ret;
+
+	// 159 bits, as openssl: positive and at most 20 octets encoded
+	if((ret = mbedtls_mpi_fill_random(serial, 20, mbedtls_ctr_drbg_random, &rng->ctr_drbg)) == 0 &&
+		(ret = mbedtls_mpi_set_bit(serial, 159, 0)) == 0 &&
+		mbedtls_mpi_cmp_int(serial, 0) == 0)
+	{
+		ret = mbedtls_mpi_lset(serial, 1);
+	}
+	if(ret != 0)
+	{
+		clu_err(ret, "Generating a serial");
+	}
+	return ret;
+}
+
 const char* clu_resolve_config(const char* cli_conf)
 {
 	const char* conf = cli_conf;
 
-	if(conf == NULL)
+	// An empty variable counts as unset, as in openssl
+	if(conf == NULL && (conf = getenv(CLU_ENV_CONF)) != NULL && *conf == '\0')
 	{
-		conf = getenv(CLU_ENV_CONF);
+		conf = NULL;
 	}
 #ifdef OPENSSL_ENV_CONF_COMPAT
-	if(conf == NULL)
+	if(conf == NULL && (conf = getenv(OPENSSL_ENV_CONF)) != NULL && *conf == '\0')
 	{
-		conf = getenv(OPENSSL_ENV_CONF);
+		conf = NULL;
 	}
 #endif
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final conffile: %s\n", (conf == NULL ? "(none)" : conf));

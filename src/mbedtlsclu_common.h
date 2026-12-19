@@ -106,6 +106,9 @@ int print_hex_text(char* s, int skip);
 /* Prints an MPI in Hex format */
 int print_mpi_hex_text(mbedtls_mpi* X, char* heading);
 
+/* A random positive serial of at most 20 octets (159 bits), as openssl. Logs errors */
+int clu_random_serial(mbedtls_mpi* serial, clu_rng* rng);
+
 /* Config parsing functions */
 /* Config file to use: -config, else $MBEDTLS_CONF, else $OPENSSL_CONF (if compat). NULL if none */
 const char* clu_resolve_config(const char* cli_conf);

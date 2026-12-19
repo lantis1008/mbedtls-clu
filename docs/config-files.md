@@ -36,7 +36,7 @@ In addition to `-config`, the config file path can be set via the
 `MBEDTLS_CONF` environment variable. When built with
 `OPENSSL_ENV_CONF_COMPAT` (the Makefile's default), `OPENSSL_CONF` is also
 honored as a fallback — `MBEDTLS_CONF` wins if both are set. Command-line
-`-config` overrides both.
+`-config` overrides both. An empty variable counts as unset, as in openssl.
 
 ## `[req]` section — read by `req`
 
@@ -45,7 +45,7 @@ honored as a fallback — `MBEDTLS_CONF` wins if both are set. Command-line
 distinguished_name = req_distinguished_name   # tag naming the DN defaults section
 x509_extensions     = v3_ext                  # tag naming the extensions section (only under -x509)
 default_md           = sha256                 # digest, if no -<digest> flag given on the CLI
-default_bits          = 2048                  # not read
+default_bits          = 2048                  # -newkey rsa with no size
 default_keyfile        = key.pem              # (parsed; see req.md for current effect)
 ```
 

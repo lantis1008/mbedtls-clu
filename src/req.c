@@ -68,7 +68,7 @@
 	"\n\n Key and signing options:\n"																									\
     "    -key val				Key for signing\n"																						\
     "    -passin val			Private key pass phrase source (pass:, file: or env:)\n"															\
-    "    -newkey val			Generate new key with [<alg>:]<nbits> or <alg>[:<file>] or param:<file>\n"								\
+    "    -newkey val			Generate a new key: rsa[:<nbits>] or ec:<paramfile>\n"								\
     "    -keyout outfile		File to write private key to\n"																			\
 	"\n\n Output options:\n"																											\
 	"    -out outfile			Output file (default: stdout)\n"																							\
@@ -278,31 +278,46 @@ static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
 	return 0;
 }
 
-/* -newkey: generate the key, write it to keyout and leave it in key */
-static int req_newkey(const char* spec, const char* keyout, mbedtls_pk_context* key, clu_rng* rng)
+/*
+ * -newkey rsa[:bits] or ec:<paramfile>: generate the key, write it to keyout
+ * and leave it in key. Without bits RSA uses default_bits, else 2048
+ */
+static int req_newkey(const char* spec, const char* default_bits, const char* keyout,
+                      mbedtls_pk_context* key, clu_rng* rng)
 {
 	const char* colon = strchr(spec, ':');
-	int bits;
+	size_t alg_len = (colon == NULL ? strlen(spec) : (size_t)(colon - spec));
 
-	if(colon == NULL)
+	if(alg_len == 3 && strncmp(spec, "rsa", 3) == 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey expects rsa:bits, got %s\n", spec);
-		return -1;
+		const char* size = (colon != NULL ? colon + 1 : (default_bits != NULL ? default_bits : "2048"));
+		char* end;
+		long bits = strtol(size, &end, 10);
+		if(*size == '\0' || *end != '\0' || bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, size);
+			return -1;
+		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Generating a %ld bit RSA key ...\n", bits);
+		if(genpkey_generate(key, MBEDTLS_PK_RSA, (int)bits, MBEDTLS_ECP_DP_NONE, rng) != 0)
+		{
+			return -1;
+		}
 	}
-	if((size_t)(colon - spec) != 3 || strncmp(spec, "rsa", 3) != 0)
+#if defined(MBEDTLS_ECP_C)
+	else if(alg_len == 2 && strncmp(spec, "ec", 2) == 0 && colon != NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey algorithm: %.*s (only rsa:bits)\n", (int)(colon - spec), spec);
-		return -1;
+		mbedtls_ecp_group_id grp_id;
+		if(genpkey_read_ec_params(colon + 1, &grp_id) != 0 ||
+			genpkey_generate(key, MBEDTLS_PK_ECKEY, 0, grp_id, rng) != 0)
+		{
+			return -1;
+		}
 	}
-	bits = atoi(colon + 1);
-	if(bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
+#endif
+	else
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, colon + 1);
-		return -1;
-	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Generating a %d bit RSA key ...\n", bits);
-	if(genpkey_generate(key, MBEDTLS_PK_RSA, bits, MBEDTLS_ECP_DP_NONE, rng) != 0)
-	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey value: %s (use rsa[:bits] or ec:paramfile)\n", spec);
 		return -1;
 	}
 	return genpkey_write_key(key, 0, FORMAT_PEM, keyout);
@@ -333,9 +348,8 @@ static int req_build_crt(mbedtls_x509write_cert* crt, mbedtls_pk_context* key, c
 			return ret;
 		}
 	}
-	else if((ret = mbedtls_mpi_fill_random(serial, 20, mbedtls_ctr_drbg_random, &rng->ctr_drbg)) != 0)
+	else if((ret = clu_random_serial(serial, rng)) != 0)
 	{
-		clu_err(ret, "Generating a serial");
 		return ret;
 	}
 
@@ -577,7 +591,7 @@ int req_main(int argc, char** argv, int argi)
 	}
 	if(newkey_optsin != NULL)
 	{
-		if(req_newkey(newkey_optsin, newkey_outfile, &key, &rng) != 0)
+		if(req_newkey(newkey_optsin, clu_conf_get(conf, "req", "default_bits"), newkey_outfile, &key, &rng) != 0)
 		{
 			goto exit;
 		}

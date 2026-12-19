@@ -519,6 +519,51 @@ int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bi
     return -1;
 }
 
+#if defined(MBEDTLS_ECP_C)
+int genpkey_read_ec_params(const char* path, mbedtls_ecp_group_id* grp_id)
+{
+    size_t len;
+    unsigned char* data = (unsigned char*)clu_read_file(path, &len);
+    mbedtls_pem_context pem;
+    const unsigned char* der = data;
+    size_t der_len = len;
+    size_t used;
+    unsigned char* p;
+    size_t oid_len;
+    mbedtls_asn1_buf oid;
+    int ret = -1;
+
+    if (data == NULL) {
+        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Can't read EC parameters %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    mbedtls_pem_init(&pem);
+    if (mbedtls_pem_read_buffer(&pem, "-----BEGIN EC PARAMETERS-----", "-----END EC PARAMETERS-----",
+                                data, NULL, 0, &used) == 0) {
+        der = mbedtls_pem_get_buffer(&pem, &der_len);
+    }
+
+    /* A named curve is just its OID; explicit parameters are a SEQUENCE */
+    p = (unsigned char*)der;
+    if (der_len > 0 && mbedtls_asn1_get_tag(&p, der + der_len, &oid_len, MBEDTLS_ASN1_OID) == 0) {
+        oid.tag = MBEDTLS_ASN1_OID;
+        oid.p = p;
+        oid.len = oid_len;
+        if (mbedtls_oid_get_ec_grp(&oid, grp_id) == 0) {
+            ret = 0;
+        } else {
+            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Unsupported curve in EC parameters %s\n", path);
+        }
+    } else {
+        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s doesn't hold named-curve EC parameters "
+                               "(explicit parameters aren't supported)\n", path);
+    }
+    mbedtls_pem_free(&pem);
+    free(data);
+    return ret;
+}
+#endif /* MBEDTLS_ECP_C */
+
 int genpkey_main(int argc, char** argv, int argi)
 {
 	int ret = 1;

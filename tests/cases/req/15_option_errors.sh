@@ -22,7 +22,7 @@ check "No digest"                          -key "$key" -subj CN=x -out r.csr
 check "No subject"                         -sha256 -key "$key" -out r.csr
 check "-newkey needs -keyout"              -sha256 -newkey rsa:2048 -subj CN=x -out r.csr
 check "Invalid -newkey RSA size"           -sha256 -newkey rsa:512 -keyout k.pem -subj CN=x -out r.csr
-check "Unsupported -newkey algorithm"      -sha256 -newkey ec:p.pem -keyout k.pem -subj CN=x -out r.csr
+check "Unsupported -newkey value"          -sha256 -newkey dsa:p.pem -keyout k.pem -subj CN=x -out r.csr
 check "-days must be greater than 0"       -x509 -days 0 -sha256 -key "$key" -subj CN=x -out r.csr
 
 # Digest flags are case-insensitive, as in openssl
