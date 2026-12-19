@@ -13,7 +13,7 @@ case_workdir_init
 run_clu req -x509 -new -key "$FIXTURES/keys/rsa2048.key.pem" -config "$FIXTURES/conf/req.cnf" -out conf.cert.pem
 assert_exit_zero "$LAST_EXIT" "req -x509 -config should exit 0 (see KNOWN_DIFFERENCES.md: req.c keyUsage sign-extension bug)"
 
-openssl_out x509 -in conf.cert.pem -noout -subject > subject.txt
+openssl_out x509 -in conf.cert.pem -noout -subject -nameopt oneline > subject.txt
 case "$(cat subject.txt)" in
     *"CN = conf-test.example.com"*) ;;
     *) fail "subject should come from the config file's commonName_default: $(cat subject.txt)" ;;
