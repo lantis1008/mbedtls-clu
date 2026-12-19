@@ -157,30 +157,20 @@ static int x509_write_time(unsigned char **p, unsigned char *start,
 int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, char* revocation_time)
 {
 	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-	clu_x509write_crl_revoked_cert* cur = ctx->revoked_certificates;
-	clu_x509write_crl_revoked_cert** last = &ctx->revoked_certificates;
 	clu_x509write_crl_revoked_cert* new;
 
-	// Already exists, need to find last part of the chain
-	if(cur != NULL)
-	{
-		last = &cur->next;
-		while((cur = cur->next) != NULL)
-		{
-			last = &cur->next;
-		}
-	}
-	
 	new = (clu_x509write_crl_revoked_cert*)xmalloc(sizeof(clu_x509write_crl_revoked_cert));
 	memset(new, 0, sizeof(clu_x509write_crl_revoked_cert));
 	mbedtls_mpi_init(&new->serial);
 	if ((ret = mbedtls_mpi_read_string(&new->serial, 16, serial)) != 0) {
-		mbedtls_printf(" failed\n  !  mbedtls_mpi_read_string "
-					   "returned -0x%04x\n\n", (unsigned int) -ret);
+		mbedtls_mpi_free(&new->serial);
+		free(new);
 		return ret;
 	}
 	sprintf(new->revocation_time, "%sZ", revocation_time);
-	*last = new;
+	// Prepended, as DER is written back to front
+	new->next = ctx->revoked_certificates;
+	ctx->revoked_certificates = new;
 	ret = 0;
 	
 	return ret;

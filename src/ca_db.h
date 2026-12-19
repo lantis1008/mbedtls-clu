@@ -66,6 +66,13 @@ int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls
 /* A name in openssl's index.txt form: /C=GB/O=Acme, Inc./CN=x */
 char* ca_db_dn(const mbedtls_x509_name* name);
 
+/* YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ to YYYYMMDDHHMMSS (YY >= 50 is 19YY). 0 or -1 */
+int ca_time_expand(const char* t, char out[15]);
+/* YYYYMMDDHHMMSS as openssl stores it: YYMMDDHHMMSSZ for 1950-2049, else YYYYMMDDHHMMSSZ */
+void ca_time_format(const char* full, char out[16]);
+/* The current UTC time, as ca_time_format */
+void ca_time_now(char out[16]);
+
 /* Read the hex serial file */
 int ca_serial_read(const char* path, mbedtls_mpi* serial);
 /* Write next to the serial file the same way, keeping the old one as .old */

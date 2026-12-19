@@ -430,12 +430,8 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 		{
-			struct tm timenow_tm;
-			time_t timenow = time(NULL);
-			char revoke[60];
-			timenow_tm = *gmtime(&timenow);
-			sprintf(revoke, "%02d%02d%02d%02d%02d%02dZ", (timenow_tm.tm_year + 1900) % 100, timenow_tm.tm_mon + 1, timenow_tm.tm_mday,
-					timenow_tm.tm_hour, timenow_tm.tm_min, timenow_tm.tm_sec);
+			char revoke[16];
+			ca_time_now(revoke);
 			entry->status[0] = 'R';
 			free(entry->revocation_date);
 			entry->revocation_date = xstrdup(revoke);
@@ -560,26 +556,15 @@ int ca_main(int argc, char** argv, int argi)
 			if(db.entries[x].status[0] == 'R')
 			{
 				// Revoked, add an entry to CRL
-				char* tmprevocation = db.entries[x].revocation_date;
-				if(strlen(tmprevocation) == 13)
+				char revoked_at[15];
+				if(ca_time_expand(db.entries[x].revocation_date, revoked_at) != 0)
 				{
-					// Add 4 digit year -- ugly and awful FIXME
-					if(tmprevocation[0] == '0' ||
-						tmprevocation[0] == '1' ||
-						tmprevocation[0] == '2' ||
-						tmprevocation[0] == '3' ||
-						tmprevocation[0] == '4')
-					{
-						tmprevocation = clu_strcat(2,"20",tmprevocation);
-					}
-					else
-					{
-						tmprevocation = clu_strcat(2,"19",tmprevocation);
-					}
-					// Remove trailing "Z" (it gets added by the write function)
-					tmprevocation[14] = '\0';
+					ret = -1;
+					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Bad revocation date %s for serial %s in the database\n",
+						db.entries[x].revocation_date, db.entries[x].serial);
+					goto exit;
 				}
-				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,db.entries[x].serial,tmprevocation)) != 0) {
+				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,db.entries[x].serial,revoked_at)) != 0) {
 					mbedtls_strerror(ret, buf, 1024);
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_add_revoked_cert "
 								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
@@ -732,42 +717,12 @@ int ca_main(int argc, char** argv, int argi)
 		// Create validity
 		if(startdate_in != NULL && enddate_in != NULL)
 		{
-			// start/end provided. Parse
-			// Format will either be YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ
-			if(strlen(startdate_in) == 13)
-			{
-				//YYMMDDHHMMSSZ
-				char* tmpStr = xstrdup(startdate_in);
-				tmpStr[2] = '\0';
-				unsigned long int year = atoi(tmpStr);
-				free(tmpStr);
-				snprintf(time_notbefore,15,"%s%s",(year > 50 ? "19" : "20"),startdate_in); // Set the buffer small to eliminate the trailing "Z"
-			}
-			else if(strlen(startdate_in) == 15)
-			{
-				//YYYYMMDDHHMMSSZ
-				snprintf(time_notbefore,15,"%s",startdate_in); // Set the buffer small to eliminate the trailing "Z"
-			}
-			else
+			if(ca_time_expand(startdate_in, time_notbefore) != 0)
 			{
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Invalid -startdate (YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ): %s\n", startdate_in);
 				goto exit;
 			}
-			if(strlen(enddate_in) == 13)
-			{
-				//YYMMDDHHMMSSZ
-				char* tmpStr = xstrdup(enddate_in);
-				tmpStr[2] = '\0';
-				unsigned long int year = atoi(tmpStr);
-				free(tmpStr);
-				snprintf(time_notafter,15,"%s%s",(year > 50 ? "19" : "20"),enddate_in); // Set the buffer small to eliminate the trailing "Z"
-			}
-			else if(strlen(enddate_in) == 15)
-			{
-				//YYYYMMDDHHMMSSZ
-				snprintf(time_notafter,15,"%s",enddate_in); // Set the buffer small to eliminate the trailing "Z"
-			}
-			else
+			if(ca_time_expand(enddate_in, time_notafter) != 0)
 			{
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Invalid -enddate (YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ): %s\n", enddate_in);
 				goto exit;
@@ -851,7 +806,8 @@ int ca_main(int argc, char** argv, int argi)
 			{
 				char serial_hex[1024];
 				size_t serial_len = 0;
-				char* expiry = clu_strcat(2, time_notafter + 2, "Z");
+				char expiry[16];
+				ca_time_format(time_notafter, expiry);
 
 				if((ret = mbedtls_mpi_write_string(&serial, 16, serial_hex, sizeof(serial_hex), &serial_len)) != 0)
 				{
@@ -862,7 +818,6 @@ int ca_main(int argc, char** argv, int argi)
 					ca_db_add(&db, expiry, serial_hex, db_dn);
 					ret = ca_db_save(&db, 1, conf_serial, &next);
 				}
-				free(expiry);
 			}
 			else if(conf_serial != NULL)
 			{

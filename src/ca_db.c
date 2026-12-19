@@ -216,39 +216,68 @@ void ca_db_add(ca_db* db, const char* expiration_date, const char* serial, const
 	e->dn = xstrdup(dn);
 }
 
+int ca_time_expand(const char* t, char out[15])
+{
+	size_t len = (t == NULL ? 0 : strlen(t));
+	size_t digits = len - 1;
+
+	if((len != 13 && len != 15) || t[digits] != 'Z')
+	{
+		return -1;
+	}
+	for(size_t i = 0; i < digits; i++)
+	{
+		if(t[i] < '0' || t[i] > '9')
+		{
+			return -1;
+		}
+	}
+	if(len == 13)
+	{
+		/* UTCTime: 50-99 are 19xx, as RFC 5280 */
+		snprintf(out, 15, "%s%.12s", (t[0] >= '5' ? "19" : "20"), t);
+	}
+	else
+	{
+		snprintf(out, 15, "%.14s", t);
+	}
+	return 0;
+}
+
+void ca_time_format(const char* full, char out[16])
+{
+	/* UTCTime for 1950-2049, GeneralizedTime otherwise, as in the certificate */
+	if(strncmp(full, "1950", 4) >= 0 && strncmp(full, "2050", 4) < 0)
+	{
+		snprintf(out, 16, "%.12sZ", full + 2);
+	}
+	else
+	{
+		snprintf(out, 16, "%.14sZ", full);
+	}
+}
+
+void ca_time_now(char out[16])
+{
+	char full[15];
+	time_t now = time(NULL);
+	struct tm utc = *gmtime(&now);
+
+	strftime(full, sizeof(full), "%Y%m%d%H%M%S", &utc);
+	ca_time_format(full, out);
+}
+
 static int db_date_expired(const char* date)
 {
 	char full[15];
 	char now[15];
-	size_t len = (date == NULL ? 0 : strlen(date));
-	const char* digits = date;
 	time_t timenow;
 	struct tm utc;
 
-	if(len == 13 && date[12] == 'Z')
-	{
-		int yy = (date[0] - '0') * 10 + (date[1] - '0');
-		snprintf(full, sizeof(full), "%s%.12s", (yy < 69 ? "20" : "19"), date);
-		digits = full;
-	}
-	else if(len == 15 && date[14] == 'Z')
-	{
-		snprintf(full, sizeof(full), "%.14s", date);
-		digits = full;
-	}
-	else
+	if(ca_time_expand(date, full) != 0)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", (date == NULL ? "(null)" : date));
 		return 0;
-	}
-
-	for(int i = 0; i < 14; i++)
-	{
-		if(digits[i] < '0' || digits[i] > '9')
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", date);
-			return 0;
-		}
 	}
 
 	timenow = time(NULL);
@@ -256,7 +285,7 @@ static int db_date_expired(const char* date)
 	strftime(now, sizeof(now), "%Y%m%d%H%M%S", &utc);
 
 	// Fixed-width digit strings compare chronologically
-	return strcmp(now, digits) > 0;
+	return strcmp(now, full) > 0;
 }
 
 /* Write content to path.new. Returns 0, or -1 (logged, nothing left behind) */

@@ -27,6 +27,11 @@ place to record the next one found.
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
 - **Multi-valued RDNs are split.** mbedtls can't write them, so `ca`
   writes `CN=a+serialNumber=42` from a CSR as two RDNs, with a warning.
+- **`ca` marks expired database entries `E` whenever it saves.** OpenSSL
+  only does that with `-updatedb` (`ca/09`, `ca/22`).
+- **`ca -gencrl` reads 4-digit revocation dates.** OpenSSL writes one for a
+  revocation from 2050 on but then can't read it back; mbedtls-clu can
+  (`ca/22`).
 - **Config `.include` is not supported.** The directive is warned about
   and skipped; the rest of the file is read as usual.
 - **`ca -extfile` is merged over the config's extensions.** OpenSSL takes
