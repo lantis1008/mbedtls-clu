@@ -43,6 +43,9 @@
 #define CLU_X509_CRL_VERSION_1	0
 #define CLU_X509_CRL_VERSION_2	1
 
+/* id-ce-cRLReasons, 2.5.29.21 */
+#define CLU_OID_CRL_REASON		"\x55\x1D\x15"
+
 #define PEM_BEGIN_CRL           "-----BEGIN X509 CRL-----\n"
 #define PEM_END_CRL             "-----END X509 CRL-----\n"
 
@@ -51,6 +54,7 @@ typedef struct clu_x509write_crl_revoked_cert {
 	/*unsigned char serial[MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN];*/
 	mbedtls_mpi serial;
 	char revocation_time[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
+	int reason;	/* CRLReason code, or -1 for none */
 	
 	struct clu_x509write_crl_revoked_cert* next;
 }
@@ -120,4 +124,4 @@ int clu_x509write_crl_pem(clu_x509write_crl *crl,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng);
 
-int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, char* revocation_time);
+int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, const char* serial, const char* revocation_time, int reason);

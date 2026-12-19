@@ -61,6 +61,8 @@
     "    -startdate val			Cert notBefore, YYMMDDHHMMSSZ\n"											\
     "    -enddate val			Cert notAfter, YYMMDDHHMMSSZ\n"												\
     "    -days +int				Number of days the cert is valid for\n"										\
+    "    -extfile infile			Config file with the extensions to add\n"							\
+    "    -notext				Accepted; the cert is never written with text\n"										\
 	"\n\n Signing options:\n"																				\
     "    -md val				Digest to use, such as sha256\n"											\
     "    -keyfile val			The CA private key\n"														\
@@ -68,8 +70,8 @@
     "    -cert infile			The CA cert\n"																\
 	"\n\n Revocation options:\n"																			\
 	"    -gencrl				Generate a new CRL\n"														\
-	"    -crl_reason val		UNSUPPORTED revocation reason\n"														\
-	"    -crl_days +int			Days until the next CRL is due\n"											\
+	"    -crl_reason val		Revocation reason, such as keyCompromise\n"														\
+	"    -crldays +int			Days until the next CRL is due\n"											\
 	"    -revoke infile			Revoke a cert (given in file)\n"											\
 	"\n\n Parameters:\n"																					\
 	"    certreq				Certificate request to be signed (optional)\n"
@@ -145,6 +147,8 @@ int ca_main(int argc, char** argv, int argi)
 	const char* crtrevoke_in = NULL;
 	int gencrl = 0;
 	const char* crldays_in = NULL;
+	const char* crl_reason_in = NULL;
+	const char* crl_reason = NULL;
 	const char* extfile_in = NULL;
 	
 	int version = DFL_VERSION;
@@ -190,13 +194,14 @@ int ca_main(int argc, char** argv, int argi)
     memset(buf, 0, 1024);
 
 	
-	// -batch and -utf8 are accepted for openssl compatibility: batch is the
-	// only mode, and utf8 is not supported
+	// -batch, -utf8 and -notext are accepted for openssl compatibility: batch
+	// is the only mode, utf8 is not supported, and text is never written
 	int ignored = 0;
 	const char* certreq = NULL;
 	const clu_opt opts[] = {
 		{ "-batch",      CLU_OPT_FLAG,   &ignored,          1, NULL },
 		{ "-utf8",       CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-notext",     CLU_OPT_FLAG,   &ignored,          1, NULL },
 		{ "-in",         CLU_OPT_STR,    &csr_infile,       0, NULL },
 		{ "-inform",     CLU_OPT_FORMAT, &input_csr_format, 0, NULL },
 		{ "-out",        CLU_OPT_STR,    &outfile,          0, NULL },
@@ -204,7 +209,7 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-name",       CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
 		{ "-section",    CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
 		{ "-policy",     CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
-		{ "-crl_reason", CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-crl_reason", CLU_OPT_STR,    &crl_reason_in,    0, NULL },
 		{ "-startdate",  CLU_OPT_STR,    &startdate_in,     0, NULL },
 		{ "-enddate",    CLU_OPT_STR,    &enddate_in,       0, NULL },
 		{ "-days",       CLU_OPT_STR,    &daysin,           0, NULL },
@@ -214,6 +219,7 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-cert",       CLU_OPT_STR,    &cacrt_filein,     0, NULL },
 		{ "-revoke",     CLU_OPT_STR,    &crtrevoke_in,     0, NULL },
 		{ "-gencrl",     CLU_OPT_FLAG,   &gencrl,           1, NULL },
+		{ "-crldays",    CLU_OPT_STR,    &crldays_in,       0, NULL },
 		{ "-crl_days",   CLU_OPT_STR,    &crldays_in,       0, NULL },
 		{ "-extfile",    CLU_OPT_STR,    &extfile_in,       0, NULL },
 		{ NULL }
@@ -230,6 +236,11 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 	}
 	(void)ignored;
+	if(crl_reason_in != NULL && (crl_reason = ca_crl_reason_name(crl_reason_in)) == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Unknown CRL reason %s\n", crl_reason_in);
+		goto exit;
+	}
 	if(certreq != NULL)
 	{
 		if(csr_infile != NULL)
@@ -429,12 +440,18 @@ int ca_main(int argc, char** argv, int argi)
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Could not locate serial %s in database\n", serialbuf);
 			goto exit;
 		}
+		if(entry->status[0] == 'R')
+		{
+			ret = -1;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Already revoked, serial number %s\n", entry->serial);
+			goto exit;
+		}
 		{
 			char revoke[16];
 			ca_time_now(revoke);
 			entry->status[0] = 'R';
 			free(entry->revocation_date);
-			entry->revocation_date = xstrdup(revoke);
+			entry->revocation_date = (crl_reason == NULL ? xstrdup(revoke) : clu_strcat(3, revoke, ",", crl_reason));
 		}
 		
 		/*
@@ -557,14 +574,15 @@ int ca_main(int argc, char** argv, int argi)
 			{
 				// Revoked, add an entry to CRL
 				char revoked_at[15];
-				if(ca_time_expand(db.entries[x].revocation_date, revoked_at) != 0)
+				int reason;
+				if(ca_revocation_parse(db.entries[x].revocation_date, revoked_at, &reason) != 0)
 				{
 					ret = -1;
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Bad revocation date %s for serial %s in the database\n",
 						db.entries[x].revocation_date, db.entries[x].serial);
 					goto exit;
 				}
-				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,db.entries[x].serial,revoked_at)) != 0) {
+				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,db.entries[x].serial,revoked_at,reason)) != 0) {
 					mbedtls_strerror(ret, buf, 1024);
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_add_revoked_cert "
 								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);

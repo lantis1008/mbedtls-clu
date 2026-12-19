@@ -34,10 +34,11 @@ and **`-revoke`**.
 | `-passin` | `val` | CA key password source |
 | `-cert` | `infile` | CA certificate |
 | `-gencrl` | | Generate a new CRL instead of signing; mutually exclusive with `-revoke` |
-| `-crl_days` | `+int` | Days until the generated CRL's next update is due |
+| `-crldays` | `+int` | Days until the generated CRL's next update is due (`-crl_days` is still accepted) |
 | `-revoke` | `infile` | Revoke a certificate (given as a file); mutually exclusive with `-gencrl` |
-| `-extfile` | `infile` | Extra x509-extensions file, same tag format as an `x509_extensions` config section (see [config-files.md](config-files.md)) — **accepted but not listed in `ca -help`'s own usage text** |
-| `-crl_reason` | `val` | **Listed in the usage text but not implemented** — see gap below |
+| `-extfile` | `infile` | Extra x509-extensions file, same tag format as an `x509_extensions` config section (see [config-files.md](config-files.md)) |
+| `-crl_reason` | `val` | With `-revoke`: the reason (`unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold`, `removeFromCRL`; any case). Stored in the database as openssl does and written to CRLs as a reason code |
+| `-notext` | | Accepted for compatibility; certificates are never written with text |
 | `-name`, `-section` | `val` | **Always a usage error** — CA section selection is config-file-only, not exposed on the CLI |
 | `-policy` | `val` | **Always a usage error** — same as above, and see the policy-enforcement gap below |
 | `certreq` | (positional) | Alternative to `-in` for the CSR to sign |
@@ -77,7 +78,7 @@ Generate a CRL:
 
 ```sh
 mbedtls-clu ca -config ca.cnf -keyfile ca.key.pem -cert ca.cert.pem \
-    -gencrl -out ca.crl.pem -crl_days 30
+    -gencrl -out ca.crl.pem -crldays 30
 ```
 
 Revoke a previously-issued certificate:
@@ -104,9 +105,6 @@ with real `openssl`).
 Full details in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **`-crl_reason` is unimplemented.** It's listed in the usage text but
-  never registered in the argument parser, so passing it is a usage error;
-  revocation reason codes are never written to CRLs.
 - **`policy` is not enforced.** The config's `policy` key and its
   section's `match`/`supplied`/`optional` rules are not read, so nothing
   checks them against the CSR's subject.

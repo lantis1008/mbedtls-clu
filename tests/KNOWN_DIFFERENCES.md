@@ -20,10 +20,8 @@ place to record the next one found.
 - **No private-key passphrase/encryption support anywhere.** `genpkey -pass`
   and cipher selection are explicitly marked `UNSUPPORTED` in the usage
   text; `req`/`ca` have no equivalent either.
-- **`ca -crl_reason` is unimplemented.** It's listed in `ca.c`'s usage
-  string but never registered in the argument-parsing loop, so passing it
-  hits the trailing `goto usage` and the process exits nonzero. Revocation
-  reason codes are never written to CRLs.
+- **`ca -crl_hold`, `-crl_compromise` and `-crl_CA_compromise` are not
+  supported** (`-crl_reason` is, `ca/23`).
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
 - **Multi-valued RDNs are split.** mbedtls can't write them, so `ca`
   writes `CN=a+serialNumber=42` from a CSR as two RDNs, with a warning.

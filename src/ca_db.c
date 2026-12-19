@@ -267,6 +267,66 @@ void ca_time_now(char out[16])
 	ca_time_format(full, out);
 }
 
+static const struct { const char* name; int code; } crl_reasons[] = {
+	{ "unspecified", 0 },
+	{ "keyCompromise", 1 },
+	{ "CACompromise", 2 },
+	{ "affiliationChanged", 3 },
+	{ "superseded", 4 },
+	{ "cessationOfOperation", 5 },
+	{ "certificateHold", 6 },
+	{ "removeFromCRL", 8 },
+	{ NULL, -1 }
+};
+
+const char* ca_crl_reason_name(const char* name)
+{
+	for(int i = 0; crl_reasons[i].name != NULL; i++)
+	{
+		if(strcasecmp(crl_reasons[i].name, name) == 0)
+		{
+			return crl_reasons[i].name;
+		}
+	}
+	return NULL;
+}
+
+int ca_crl_reason_code(const char* name)
+{
+	for(int i = 0; crl_reasons[i].name != NULL; i++)
+	{
+		if(strcasecmp(crl_reasons[i].name, name) == 0)
+		{
+			return crl_reasons[i].code;
+		}
+	}
+	return -1;
+}
+
+int ca_revocation_parse(const char* field, char time[15], int* reason)
+{
+	const char* comma = strchr(field, ',');
+	char date[16];
+	size_t len = (comma == NULL ? strlen(field) : (size_t)(comma - field));
+
+	*reason = -1;
+	if(len >= sizeof(date))
+	{
+		return -1;
+	}
+	memcpy(date, field, len);
+	date[len] = '\0';
+	if(ca_time_expand(date, time) != 0)
+	{
+		return -1;
+	}
+	if(comma != NULL && (*reason = ca_crl_reason_code(comma + 1)) < 0)
+	{
+		return -1;
+	}
+	return 0;
+}
+
 static int db_date_expired(const char* date)
 {
 	char full[15];

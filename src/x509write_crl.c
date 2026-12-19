@@ -152,9 +152,10 @@ static int x509_write_time(unsigned char **p, unsigned char *start,
 }
 
 /*
- * Expect serial in hex string form and revocation_time in YYYYMMDDHHMMSS format
+ * Expect serial in hex string form and revocation_time in YYYYMMDDHHMMSS format.
+ * reason is a CRLReason code, or -1 to write none
  */
-int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, char* revocation_time)
+int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, const char* serial, const char* revocation_time, int reason)
 {
 	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
 	clu_x509write_crl_revoked_cert* new;
@@ -167,7 +168,8 @@ int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, char* serial, cha
 		free(new);
 		return ret;
 	}
-	sprintf(new->revocation_time, "%sZ", revocation_time);
+	snprintf(new->revocation_time, sizeof(new->revocation_time), "%sZ", revocation_time);
+	new->reason = reason;
 	// Prepended, as DER is written back to front
 	new->next = ctx->revoked_certificates;
 	ctx->revoked_certificates = new;
@@ -182,6 +184,22 @@ static int clu_x509_write_crl_revokedcert(unsigned char **p, unsigned char *star
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t len = 0;
 	
+	if (rc->reason >= 0) {
+		/* crlEntryExtensions: one non-critical reasonCode */
+		size_t ext_len = 0;
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_enum(p, start, rc->reason));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_len(p, start, ext_len));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_tag(p, start, MBEDTLS_ASN1_OCTET_STRING));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_oid(p, start, CLU_OID_CRL_REASON,
+								MBEDTLS_OID_SIZE(CLU_OID_CRL_REASON)));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_len(p, start, ext_len));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_tag(p, start,
+								MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_len(p, start, ext_len));
+		MBEDTLS_ASN1_CHK_ADD(ext_len, mbedtls_asn1_write_tag(p, start,
+								MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+		len += ext_len;
+	}
 	MBEDTLS_ASN1_CHK_ADD(len,
 				 x509_write_time(p, start, rc->revocation_time,
 								 MBEDTLS_X509_RFC5280_UTC_TIME_LEN));

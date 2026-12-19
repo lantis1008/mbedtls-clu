@@ -73,6 +73,16 @@ void ca_time_format(const char* full, char out[16]);
 /* The current UTC time, as ca_time_format */
 void ca_time_now(char out[16]);
 
+/* The CRLReason code for an openssl -crl_reason name (any case), or -1 */
+int ca_crl_reason_code(const char* name);
+/* The canonical spelling of a reason name, as openssl stores it, or NULL */
+const char* ca_crl_reason_name(const char* name);
+/*
+ * Split a revocation column ("date" or "date,reason") into the full
+ * YYYYMMDDHHMMSS time and a reason code (-1 if none). 0 or -1
+ */
+int ca_revocation_parse(const char* field, char time[15], int* reason);
+
 /* Read the hex serial file */
 int ca_serial_read(const char* path, mbedtls_mpi* serial);
 /* Write next to the serial file the same way, keeping the old one as .old */

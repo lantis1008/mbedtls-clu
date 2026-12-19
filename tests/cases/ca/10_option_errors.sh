@@ -21,7 +21,7 @@ check "Unknown option: -bogus"           $sign -bogus -in "$csr" -out out.pem -d
 check "Invalid format"                   $sign -inform XML -in "$csr" -out out.pem -days 30
 check "-policy is not supported"         $sign -policy p -in "$csr" -out out.pem -days 30
 check "-name is not supported"           $sign -name n -in "$csr" -out out.pem -days 30
-check "-crl_reason is not supported"     $sign -crl_reason keyCompromise -revoke x.pem
+check "Unknown CRL reason bogus"         $sign -crl_reason bogus -revoke x.pem
 check "-in or as an argument, not both"  $sign -in "$csr" -out out.pem -days 30 "$csr"
 check "Extra argument"                   $sign -out out.pem -days 30 "$csr" "$csr"
 check "-gencrl and -revoke cannot"       $sign -gencrl -revoke x.pem -out out.pem
