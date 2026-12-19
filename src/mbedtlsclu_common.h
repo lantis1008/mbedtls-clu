@@ -96,21 +96,6 @@ void clu_rng_init(clu_rng* rng);
 int clu_rng_seed(clu_rng* rng, const char* pers);
 void clu_rng_free(clu_rng* rng);
 
-typedef struct ca_db_entry {
-	char* status;
-	char* expiration_date;
-	char* revocation_date;
-	char* serial;
-	char* filename;
-	char* dn;
-}
-ca_db_entry;
-
-typedef struct ca_db {
-	ca_db_entry* ca_database_entries;
-	char* unique_subject;
-}
-ca_db;
 
 /* Prints an MPI in both Decimal and Hex formats */
 int print_mpi_inthex_text(mbedtls_mpi* X, char* heading);
@@ -146,8 +131,6 @@ int clu_x509_string_to_names(mbedtls_asn1_named_data** head, const char* name);
 int clu_x509write_csr_set_subject_name(mbedtls_x509write_csr* csr, const char* name);
 int clu_x509write_crt_set_subject_name(mbedtls_x509write_cert* crt, const char* name);
 int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* name);
-/* A name as a new mbedtls_x509_dn_gets string, of any length. NULL on error */
-char* clu_dn_string(const mbedtls_x509_name* dn);
 
 /*
  * Output writing. A clu_der_fn writes obj's DER encoding at the END of buf

@@ -388,27 +388,6 @@ int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* n
 	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(issuer), name);
 }
 
-char* clu_dn_string(const mbedtls_x509_name* dn)
-{
-	for(size_t size = 256; size <= 65536; size *= 2)
-	{
-		char* s = xmalloc(size);
-		int ret = mbedtls_x509_dn_gets(s, size, dn);
-		if(ret >= 0)
-		{
-			return s;
-		}
-		free(s);
-		if(ret != MBEDTLS_ERR_X509_BUFFER_TOO_SMALL)
-		{
-			clu_err(ret, "Formatting a name");
-			return NULL;
-		}
-	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Name too long to format\n");
-	return NULL;
-}
-
 int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, unsigned char** der, size_t* len)
 {
 	size_t size = CLU_OUTPUT_START_SIZE;

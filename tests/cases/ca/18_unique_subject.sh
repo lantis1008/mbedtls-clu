@@ -23,3 +23,10 @@ csr_for "/C=GB/OU=Three/OU=Two/CN=unique.example.com" second.csr
 run_clu ca -config ca.cnf -in second.csr -out second.pem
 assert_exit_zero "$LAST_EXIT" "a different subject should be signed"
 assert_eq "$(wc -l < index.txt | tr -d ' ')" "2" "the database should hold both certificates"
+
+# Only valid entries count, as in openssl: once revoked, a subject can be
+# issued again
+run_clu ca -config ca.cnf -revoke first.pem
+assert_exit_zero "$LAST_EXIT" "the first certificate should be revoked"
+run_clu ca -config ca.cnf -in first.csr -out reissued.pem
+assert_exit_zero "$LAST_EXIT" "a revoked subject should be issued again"

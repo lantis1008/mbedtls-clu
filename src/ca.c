@@ -95,129 +95,6 @@ int ca_main(void)
  * YYYYMMDDHHMMSSZ) is in the past, 0 otherwise or if unparseable.
  * Two-digit years follow strptime's %y rule (00-68 -> 20xx).
  */
-static int db_date_expired(const char* date)
-{
-	char full[15];
-	char now[15];
-	size_t len = (date == NULL ? 0 : strlen(date));
-	const char* digits = date;
-	time_t timenow;
-	struct tm utc;
-
-	if(len == 13 && date[12] == 'Z')
-	{
-		int yy = (date[0] - '0') * 10 + (date[1] - '0');
-		snprintf(full, sizeof(full), "%s%.12s", (yy < 69 ? "20" : "19"), date);
-		digits = full;
-	}
-	else if(len == 15 && date[14] == 'Z')
-	{
-		snprintf(full, sizeof(full), "%.14s", date);
-		digits = full;
-	}
-	else
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", (date == NULL ? "(null)" : date));
-		return 0;
-	}
-
-	for(int i = 0; i < 14; i++)
-	{
-		if(digits[i] < '0' || digits[i] > '9')
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", date);
-			return 0;
-		}
-	}
-
-	timenow = time(NULL);
-	utc = *gmtime(&timenow);
-	strftime(now, sizeof(now), "%Y%m%d%H%M%S", &utc);
-
-	// Fixed-width digit strings compare chronologically
-	return strcmp(now, digits) > 0;
-}
-
-int write_database_attr_old_new(const char* databasefile, ca_db* ca_database)
-{
-	int ret = 0;
-	FILE* fout = NULL;
-	// Write the database attr files. Currently old == new
-	char* attrout = clu_strcat(2,databasefile,".attr");
-	char* oldout = clu_strcat(2,attrout,".old");
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Moving %s to %s\n",attrout,oldout);
-	if((ret = rename(attrout,oldout)) != 0)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not move %s\n\n",attrout);
-		return ret;
-	}
-
-	free(oldout);
-	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Writing %s\n",attrout);
-	if((fout = fopen(attrout,"wb+")) == NULL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",attrout);
-		return ret;
-	}
-	
-	fprintf(fout, "unique_subject = %s\n",ca_database->unique_subject);
-	fclose(fout);
-	free(attrout);
-	
-	return ret;
-}
-
-int write_database_old_new(const char* databasefile, ca_db* ca_database, unsigned long database_len, int write_attr)
-{
-	int ret = 0;
-	FILE* fout = NULL;
-	char* oldout = clu_strcat(2,databasefile,".old");
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Database read from file. Updating...\n");
-	// Move the current database to the index.old file
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Moving %s to %s\n",databasefile,oldout);
-	if((ret = rename(databasefile,oldout)) != 0)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not move %s\n\n",databasefile);
-		return ret;
-	}
-	free(oldout);
-	
-	// Write the new database to the index file
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Writing %s\n",databasefile);
-	if((fout = fopen(databasefile,"wb+")) == NULL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",databasefile);
-		return ret;
-	}
-	for(unsigned long x = 0; x < database_len; x++)
-	{
-		// Check if the cert has expired and update status accordingly
-		if(db_date_expired(ca_database->ca_database_entries[x].expiration_date))
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Certificate expired with serial: %s\n",ca_database->ca_database_entries[x].serial);
-			ca_database->ca_database_entries[x].status[0] = 'E';
-		}
-		
-		fprintf(fout, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			ca_database->ca_database_entries[x].status,
-			ca_database->ca_database_entries[x].expiration_date,
-			(ca_database->ca_database_entries[x].revocation_date == NULL ? "" : ca_database->ca_database_entries[x].revocation_date),
-			ca_database->ca_database_entries[x].serial,
-			ca_database->ca_database_entries[x].filename,
-			ca_database->ca_database_entries[x].dn);
-	}
-
-	fclose(fout);
-	
-	if(write_attr)
-	{
-		ret = write_database_attr_old_new(databasefile, ca_database);
-	}
-	
-	return ret;
-}
-
 static int crl_der(void* crl, unsigned char* buf, size_t size, clu_rng* rng)
 {
 	return clu_x509write_crl_der((clu_x509write_crl*)crl, buf, size,
@@ -243,8 +120,6 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_pk_context *issuer_key = &loaded_issuer_key,
                        *subject_key = &loaded_subject_key;
     char buf[1024];
-    char *q;
-    char* subject_name = NULL;
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     mbedtls_x509_csr csr;
 #endif
@@ -267,7 +142,6 @@ int ca_main(int argc, char** argv, int argi)
 	const char* key_filein = NULL;
 	char* key_passin = NULL;
 	const char* cacrt_filein = NULL;
-	char* serialval = NULL;
 	const char* crtrevoke_in = NULL;
 	int gencrl = 0;
 	const char* crldays_in = NULL;
@@ -292,8 +166,8 @@ int ca_main(int argc, char** argv, int argi)
 	const char* conf_default_days = NULL;
 	const char* conf_default_crl_days = NULL;
 	
-	ca_db ca_database;
-	unsigned long ca_database_count = 0;
+	ca_db db;
+	char* db_dn = NULL;
 
     /*
      * Set to sane values
@@ -303,6 +177,7 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_pk_init(&loaded_subject_key);
     mbedtls_mpi_init(&serial);
     clu_rng_init(&rng);
+    ca_db_init(&db);
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     mbedtls_x509_csr_init(&csr);
 #endif
@@ -495,106 +370,11 @@ int ca_main(int argc, char** argv, int argi)
 	/*
      * -1. Read the database
      */
-	if(conf_database != NULL)
+	if(conf_database != NULL && ca_db_load(&db, conf_database) != 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Reading the CA database...");
-		char* databaseattr = clu_strcat(2,conf_database,".attr");
-		char** filecontents = NULL;
-		ca_database_count = 0;
-		
-		// Read the database
-		filecontents = clu_read_lines(conf_database, &ca_database_count);
-		
-		if(filecontents == NULL)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database file %s could not be read\n",conf_database);
-			goto exit;
-		}
-		
-		ca_database.ca_database_entries = xmalloc(ca_database_count * sizeof(ca_db_entry));
-		ca_database.unique_subject = NULL;
-		for(unsigned long x = 0; x < ca_database_count; x++)
-		{
-			char* line = filecontents[x];
-			unsigned long num_line_pieces;
-			char* separators = "\t";
-			char** line_pieces = clu_split(line, separators, 6, &num_line_pieces);
-			if(num_line_pieces >= 5)
-			{
-				char* trimmed = NULL;
-				trimmed = clu_trim(line_pieces[0]);
-				ca_database.ca_database_entries[x].status = xstrdup(trimmed);
-				trimmed = clu_trim(line_pieces[1]);
-				ca_database.ca_database_entries[x].expiration_date = xstrdup(trimmed);
-				if(num_line_pieces == 5)
-				{
-					ca_database.ca_database_entries[x].revocation_date = NULL;
-					trimmed = clu_trim(line_pieces[2]);
-					ca_database.ca_database_entries[x].serial = xstrdup(trimmed);
-					trimmed = clu_trim(line_pieces[3]);
-					ca_database.ca_database_entries[x].filename = xstrdup(trimmed);
-					trimmed = clu_trim(line_pieces[4]);
-					ca_database.ca_database_entries[x].dn = xstrdup(trimmed);
-				}
-				else
-				{
-					trimmed = clu_trim(line_pieces[2]);
-					ca_database.ca_database_entries[x].revocation_date = xstrdup(trimmed);
-					trimmed = clu_trim(line_pieces[3]);
-					ca_database.ca_database_entries[x].serial = xstrdup(trimmed);
-					trimmed = clu_trim(line_pieces[4]);
-					ca_database.ca_database_entries[x].filename = xstrdup(trimmed);
-					trimmed = clu_trim(line_pieces[5]);
-					ca_database.ca_database_entries[x].dn = xstrdup(trimmed);
-				}
-			}
-			
-			clu_strv_free(line_pieces);
-		}
-		
-		clu_strv_free(filecontents);
-		
-		// Print the DB for debugging purposes
-		for(unsigned long x = 0; x < ca_database_count; x++)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: status: %s\n",x,ca_database.ca_database_entries[x].status);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: expiration_date: %s\n",x,ca_database.ca_database_entries[x].expiration_date);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: revocation_date: %s\n",x,ca_database.ca_database_entries[x].revocation_date);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: filename: %s\n",x,ca_database.ca_database_entries[x].filename);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
-		}
-		
-		// Read the attr file
-		filecontents = NULL;
-		unsigned long lines_read = 0;
-		filecontents = clu_read_lines(databaseattr, &lines_read);
-		
-		if(filecontents == NULL)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database attr file %s could not be read\n",databaseattr);
-			goto exit;
-		}
-		
-		char* line = xstrdup(filecontents[0]);
-		if((q = strchr(line,'=')) != NULL)
-		{
-			*q++ = '\0';
-			char* trimmed = clu_trim(line);
-			if(strcmp(trimmed,"unique_subject") == 0)
-			{
-				trimmed = clu_trim(q);
-				clu_str_lower(trimmed);
-				ca_database.unique_subject = xstrdup(trimmed);
-			}
-		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db: unique_subject: %s\n",ca_database.unique_subject);
-		free(line);
-		clu_strv_free(filecontents);
-		
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
+		goto exit;
 	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CA DB Size: %ld\n", ca_database_count);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CA DB Size: %lu\n", (unsigned long)db.count);
 	
 	
 	/*
@@ -638,46 +418,30 @@ int ca_main(int argc, char** argv, int argi)
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Serial to be revoked: %s\n",serialbuf);
-		int match = 0;
-		
-		// Check CA DB for serial
-		for(unsigned long x = 0; x < ca_database_count; x++)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
-			
-			if(strcmp(ca_database.ca_database_entries[x].serial,serialbuf) == 0)
-			{
-				// Got a match
-				match = 1;
-				// Calculate expiry
-				struct tm timenow_tm;
-				time_t timenow = time(NULL);
-				char revoke[60];
-				timenow_tm = *gmtime(&timenow);
-				sprintf(revoke, "%02d%02d%02d%02d%02d%02dZ", (timenow_tm.tm_year + 1900) % 100, timenow_tm.tm_mon + 1, timenow_tm.tm_mday,
-						timenow_tm.tm_hour, timenow_tm.tm_min, timenow_tm.tm_sec);
-
-				ca_database.ca_database_entries[x].status[0] = 'R';
-				ca_database.ca_database_entries[x].revocation_date = xstrdup(revoke);
-				
-				// No point searching the rest of the DB
-				break;
-			}
-		}
-		
-		if(!match)
+		ca_db_entry* entry = ca_db_find_serial(&db, serialbuf);
+		if(entry == NULL)
 		{
 			ret = -1;
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Could not locate serial %s in database\n", serialbuf);
 			goto exit;
 		}
+		{
+			struct tm timenow_tm;
+			time_t timenow = time(NULL);
+			char revoke[60];
+			timenow_tm = *gmtime(&timenow);
+			sprintf(revoke, "%02d%02d%02d%02d%02d%02dZ", (timenow_tm.tm_year + 1900) % 100, timenow_tm.tm_mon + 1, timenow_tm.tm_mday,
+					timenow_tm.tm_hour, timenow_tm.tm_min, timenow_tm.tm_sec);
+			entry->status[0] = 'R';
+			free(entry->revocation_date);
+			entry->revocation_date = xstrdup(revoke);
+		}
 		
 		/*
 		 * 1.1. Writing the updated database
 		 */
-		if((ret = write_database_old_new(conf_database, &ca_database, ca_database_count, 0)) != 0)
+		if((ret = ca_db_save(&db, 0)) != 0)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not write database\n\n");
 			goto exit;
 		}
 	}
@@ -787,12 +551,12 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.2. Write revoked certificate records
 		 */
-		for(unsigned long x = 0; x < ca_database_count; x++)
+		for(size_t x = 0; x < db.count; x++)
 		{
-			if(ca_database.ca_database_entries[x].status[0] == 'R')
+			if(db.entries[x].status[0] == 'R')
 			{
 				// Revoked, add an entry to CRL
-				char* tmprevocation = ca_database.ca_database_entries[x].revocation_date;
+				char* tmprevocation = db.entries[x].revocation_date;
 				if(strlen(tmprevocation) == 13)
 				{
 					// Add 4 digit year -- ugly and awful FIXME
@@ -811,7 +575,7 @@ int ca_main(int argc, char** argv, int argi)
 					// Remove trailing "Z" (it gets added by the write function)
 					tmprevocation[14] = '\0';
 				}
-				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,ca_database.ca_database_entries[x].serial,tmprevocation)) != 0) {
+				if ((ret = clu_x509write_crl_add_revoked_cert(&crl,db.entries[x].serial,tmprevocation)) != 0) {
 					mbedtls_strerror(ret, buf, 1024);
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_add_revoked_cert "
 								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
@@ -849,34 +613,15 @@ int ca_main(int argc, char** argv, int argi)
 		// Read the serial from the PKI or set it randomly
 		if(conf_serial != NULL)
 		{
-			char** filecontents = NULL;
-			unsigned long lines_read = 0;
-			filecontents = clu_read_lines(conf_serial, &lines_read);
-			
-			if(filecontents == NULL)
+			if(ca_serial_read(conf_serial, &serial) != 0)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Serial file %s could not be read\n",conf_serial);
 				goto exit;
 			}
-			
-			serialval = xstrdup(filecontents[0]);
-			clu_strv_free(filecontents);
 		}
-		else
+		else if((ret = mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0)
 		{
-			//serialval = xstrdup(DFL_SERIAL);
-			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
-			mbedtls_mpi_write_file("serial: ", &serial, 16, NULL);
-		}
-		
-		if(serialval != NULL)
-		{
-			if ((ret = mbedtls_mpi_read_string(&serial, 16, serialval)) != 0) {
-				mbedtls_strerror(ret, buf, 1024);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_mpi_read_string "
-							   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-				goto exit;
-			}
+			clu_err(ret, "Generating a serial");
+			goto exit;
 		}
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
@@ -914,10 +659,7 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		// Still a string for the database
-		if ((subject_name = clu_dn_string(&csr.subject)) == NULL) {
-			goto exit;
-		}
+		db_dn = ca_db_dn(&csr.subject);
 
 		subject_key = &csr.pk;
 		mbedtls_x509write_crt_set_subject_key(&crt, subject_key);
@@ -963,53 +705,10 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.0.1 Check if the subject_name is unique
 		 */
-		if(strcmp(ca_database.unique_subject,"yes") == 0)
+		if(db.unique_subject != NULL && strcmp(db.unique_subject, "yes") == 0 && ca_db_subject_in_use(&db, db_dn))
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Checking for unique subjects ...\n");
-			// Database says we should be looking at a unique subject
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"subject_name: %s\n",subject_name);
-			// Try to suck this into the right datatype
-			mbedtls_asn1_named_data* subject_name_temp = NULL;
-			if((ret = clu_x509_string_to_names(&subject_name_temp,subject_name)) != 0)
-			{
-				// This should never happen... but let's be careful
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  crt.subject could not be parsed as valid\n");
-				goto exit;
-			}
-			for(unsigned long x = 0; x < ca_database_count; x++)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%lu]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
-				char* replaced = NULL;
-				if(ca_database.ca_database_entries[x].dn[0] == '/')
-				{
-					// Remove the leading "/"
-					replaced = clu_replace(ca_database.ca_database_entries[x].dn + 1,"/",", ");
-				}
-				else
-				{
-					replaced = clu_replace(ca_database.ca_database_entries[x].dn,"/",", ");
-				}
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%lu]: dn comma sep: %s\n",x,replaced);
-				
-				// Try to suck this into the right datatype
-				mbedtls_asn1_named_data* dntmp = NULL;
-				if((ret = clu_x509_string_to_names(&dntmp,replaced)) != 0)
-				{
-					// This should never happen... but let's be careful
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  subject_name could not be parsed as valid\n");
-					goto exit;
-				}
-				
-				if((ret = x509_name_cmp(dntmp, subject_name_temp)) == 0)
-				{
-					// Uh oh...
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  subject_name was already found in the ca_database\n");
-					goto exit;
-				}
-
-				mbedtls_asn1_free_named_data_list(&dntmp);
-			}
-			mbedtls_asn1_free_named_data_list(&subject_name_temp);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Subject %s already found in the database (unique_subject = yes)\n", db_dn);
+			goto exit;
 		}
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Setting certificate values ...");
@@ -1139,42 +838,18 @@ int ca_main(int argc, char** argv, int argi)
 		 */
 		if(conf_serial != NULL)
 		{
-			FILE* fout = NULL;
-			char* oldout = clu_strcat(2,conf_serial,".old");
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Serial read from file. Updating...\n");
-			// Write the current serial to the serial.old file
-			if((fout = fopen(oldout,"wb+")) == NULL)
+			mbedtls_mpi next;
+			mbedtls_mpi_init(&next);
+			ret = mbedtls_mpi_add_int(&next, &serial, 1);
+			if(ret == 0)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",oldout);
+				ret = ca_serial_write(conf_serial, &next);
+			}
+			mbedtls_mpi_free(&next);
+			if(ret != 0)
+			{
 				goto exit;
 			}
-			if((ret = mbedtls_mpi_write_file(NULL, &serial, 16, fout)) != 0)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_write_file returned %d\n\n", ret);
-				fclose(fout);
-				goto exit;
-			}
-			fclose(fout);
-			free(oldout);
-			
-			// Increment the serial and write it to the serial file
-			mbedtls_mpi newserial;
-			mbedtls_mpi_init(&newserial);
-			mbedtls_mpi_add_int(&newserial, &serial, 1);
-			if((fout = fopen(conf_serial,"wb+")) == NULL)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",conf_serial);
-				goto exit;
-			}
-			if((ret = mbedtls_mpi_write_file(NULL, &newserial, 16, fout)) != 0)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_write_file returned %d\n\n", ret);
-				fclose(fout);
-				goto exit;
-			}
-			fclose(fout);
-			
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		}
 		
 		/*
@@ -1182,34 +857,20 @@ int ca_main(int argc, char** argv, int argi)
 		 */
 		if(conf_database != NULL)
 		{
-			// Add the new entry to the database and print the new file
-			ca_db_entry* tmp_ptr = realloc(ca_database.ca_database_entries, (ca_database_count + 1) * sizeof(ca_db_entry));
-			if(tmp_ptr != NULL)
+			char serial_hex[1024];
+			size_t serial_len = 0;
+			char* expiry = clu_strcat(2, time_notafter + 2, "Z");
+
+			if((ret = mbedtls_mpi_write_string(&serial, 16, serial_hex, sizeof(serial_hex), &serial_len)) != 0)
 			{
-				ca_database.ca_database_entries = tmp_ptr;
-				ca_database_count += 1;
-			}
-			else
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not allocate additional memory for database\n\n");
+				free(expiry);
+				clu_err(ret, "Formatting the serial");
 				goto exit;
 			}
-			
-			ca_database.ca_database_entries[ca_database_count - 1].status = xstrdup("V"); // We will check for expiry later, but issuing a new cert already expired would be weird.
-			ca_database.ca_database_entries[ca_database_count - 1].expiration_date = clu_strcat(2,time_notafter+2,"Z"); // Remove leading 2 digits from 4 digit year representation and add "Z"
-			ca_database.ca_database_entries[ca_database_count - 1].revocation_date = NULL;
-			char tmpserial[256];
-			size_t tmpseriallen = 0;
-			mbedtls_mpi_write_string(&serial, 16, tmpserial, 256,&tmpseriallen);
-			ca_database.ca_database_entries[ca_database_count - 1].serial = tmpserial;
-			ca_database.ca_database_entries[ca_database_count - 1].filename = xstrdup("unknown"); // This is never used seemingly
-			char* tmp_subject = clu_replace(subject_name,", ","/");
-			ca_database.ca_database_entries[ca_database_count - 1].dn = clu_strcat(2,"/",tmp_subject);
-			free(tmp_subject);
-
-			if((ret = write_database_old_new(conf_database, &ca_database, ca_database_count, 1)) != 0)
+			ca_db_add(&db, expiry, serial_hex, db_dn);
+			free(expiry);
+			if((ret = ca_db_save(&db, 1)) != 0)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not write database\n\n");
 				goto exit;
 			}
 		}
@@ -1223,13 +884,15 @@ exit:
     mbedtls_x509_csr_free(&csr);
 #endif /* MBEDTLS_X509_CSR_PARSE_C */
     mbedtls_x509_crt_free(&issuer_crt);
+    mbedtls_x509_crt_free(&revoke_crt);
     mbedtls_x509write_crt_free(&crt);
     mbedtls_pk_free(&loaded_subject_key);
     mbedtls_pk_free(&loaded_issuer_key);
     mbedtls_mpi_free(&serial);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
-    free(subject_name);
+    free(db_dn);
+    ca_db_free(&db);
     clu_conf_free(conf);
     clu_conf_free(extconf);
 

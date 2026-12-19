@@ -21,9 +21,8 @@ run_clu ca -config ca.cnf -revoke signed.pem
 assert_exit_zero "$LAST_EXIT" "ca should revoke"
 cd ..
 
-# Dates differ by the seconds between runs, so compare their shape. The CR
-# strip is for our CRLF serial file (Phase 5D)
-shape() { tr -d '\r' < "$1" | sed -E 's/[0-9]{12}Z/<date>/g'; }
+# Dates differ by the seconds between runs, so compare their shape
+shape() { sed -E 's/[0-9]{12}Z/<date>/g' "$1"; }
 for f in index.txt index.txt.old index.txt.attr index.txt.attr.old serial serial.old; do
     [ -f "ossl/$f" ] || fail "openssl should have written $f"
     [ -f "clu/$f" ] || fail "ca should have written $f"

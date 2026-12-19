@@ -21,4 +21,4 @@ run_clu ca -config dir.cnf -in "$FIXTURES/csr/rsa2048.csr.pem" -out signed.pem
 assert_exit_zero "$LAST_EXIT" "ca with \$dir paths should exit 0"
 assert_verify_ok signed.pem pki/ca.cert.pem "the certificate should verify"
 assert_eq "$(wc -l < pki/index.txt | tr -d ' ')" "1" "the database under \$dir should record the certificate"
-assert_eq "$(tr -d '\r' < pki/serial)" "1001" "the serial under \$dir should advance"
+assert_eq "$(cat pki/serial)" "1001" "the serial under \$dir should advance"
