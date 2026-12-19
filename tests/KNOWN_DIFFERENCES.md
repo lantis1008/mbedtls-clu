@@ -25,6 +25,11 @@ place to record the next one found.
   hits the trailing `goto usage` and the process exits nonzero. Revocation
   reason codes are never written to CRLs.
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
+- **Config `.include` is not supported.** The directive is warned about
+  and skipped; the rest of the file is read as usual.
+- **`ca -extfile` is merged over the config's extensions.** OpenSSL takes
+  the extensions from the file only; mbedtls-clu keeps any config extension
+  the file doesn't set (`ca/13` pins this).
 - **`req -subj` rejects a malformed OpenSSL-style slash segment** (e.g. an
   empty `//` field, or any segment with no `type=` before the next `/` or
   end of string) **instead of silently dropping it and continuing**, which

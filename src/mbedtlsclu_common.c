@@ -17,6 +17,7 @@
  */
 
 #include "mbedtlsclu_common.h"
+#include "clu_conf.h"
 
 #include "mbedtls/asn1.h"
 #include "mbedtls/base64.h"
@@ -224,354 +225,152 @@ const char* clu_resolve_config(const char* cli_conf)
 	return conf;
 }
 
-int read_config_file(const char* conffile, char*** contents, unsigned long* lines)
+/* Replace *field with the value of key, if set. fallback: also look in the default section */
+static void conf_take(const clu_conf* conf, const char* section, const char* key, char** field, int fallback)
 {
-	int ret = 0;
-	char** filecontents = NULL;
-	unsigned long lines_read = 0;
-	
-	filecontents = clu_read_lines(conffile, &lines_read);
-	
-	if(filecontents == NULL)
+	const char* value = (fallback ? clu_conf_get(conf, section, key) : clu_conf_get_in(conf, section, key));
+
+	if(value != NULL)
 	{
-		ret = -1;
-		return ret;
+		free(*field);
+		*field = xstrdup(value);
 	}
-	
-	*contents = filecontents;
-	*lines = lines_read;
-	
-	return ret;
 }
 
-int locate_tag(char** haystack, unsigned long haystack_size, char* needle, int* needleLoc, int* endNeedleLoc)
+/* Look up a section named by the config, warning if it's missing */
+static int conf_find_section(const clu_conf* conf, const char* section)
 {
-	int ret = -1;
-	int local_needleLoc = -1;
-	int local_endNeedleLoc = -1;
-	
-	for(unsigned long i = 0; i < haystack_size; i++)
+	if(!clu_conf_has_section(conf, section))
 	{
-		char* line = haystack[i];
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: line: %s\n", line);
-		if(line[0] == '[' && local_needleLoc == -1)
-		{
-			// We have a tag, interrogate
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: potential tag found\n");
-			unsigned long num_line_pieces;
-			char* separators = "[]#";
-			char** line_pieces = clu_split(line, separators, 1, &num_line_pieces);
-			
-			if(num_line_pieces == 1)
-			{
-				// cleanup potential tag
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: potential tag: %s\n", line_pieces[0]);
-				char* trimmed = clu_trim(line_pieces[0]);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: trimmed potential tag: %s\n", trimmed);
-				if(strcmp(trimmed,needle) == 0)
-				{
-					// Found our needle
-					local_needleLoc = i;
-					//return local_needleLoc;
-					*needleLoc = local_needleLoc;
-				}
-			}
-			
-			clu_strv_free(line_pieces);
-		}
-		else if(line[0] == '[')
-		{
-			local_endNeedleLoc = i;
-			//return local_needleLoc;
-			*endNeedleLoc = local_endNeedleLoc;
-			return 0;
-		}
-	}
-	if(local_needleLoc > -1)
-	{
-		// We reached the end of the file without finding another tag
-		// Set the last line as the end
-		local_endNeedleLoc = haystack_size - 1;
-		//return local_needleLoc;
-		*endNeedleLoc = local_endNeedleLoc;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n", section);
 		return 0;
 	}
-	
-	return ret;
+	return 1;
 }
 
-/*
- * When parsing the config file, sometimes options may be specified twice. Setting the last input to TRUE 
- * continues searching the file and takes the last value if it appears more than once.
- * FALSE returns immediately after locating the first instance.
- */
-int locate_value(char** haystack, int startline, int endline, char* needle, char** value, int keepsearching)
+static void parse_x509_extensions(const clu_conf* conf, const char* section, char** ski, char** aki,
+	char** bc, char** ku, char** eku, char** nct)
 {
-	int ret = -1;
-	
-	for(int i = startline; i <= endline; i++)
-	{
-		char* line = haystack[i];
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_value: line: %s\n", line);
-		unsigned long num_line_pieces;
-		char* separators = "=#";
-		char** line_pieces = clu_split(line, separators, 2, &num_line_pieces);
-		
-		if(num_line_pieces == 2)
-		{
-			char* trimmed = clu_trim(line_pieces[0]);
-			if(strcmp(trimmed,needle) == 0)
-			{
-				// Found our tag, copy out the value
-				char* trimmed = clu_trim(line_pieces[1]);
-				// Strip quotes which may be added by easyrsa expand_ssl_config()
-				char* stripped = clu_replace(trimmed,"\"","");
-				if(*value != NULL)
-				{
-					// We already found a previous value, free it first
-					free(*value);
-				}
-				*value = xstrdup(stripped);
-				ret = 0;
-				if(!keepsearching)
-				{
-					clu_strv_free(line_pieces);
-					return ret;
-				}
-			}
-		}
-		
-		clu_strv_free(line_pieces);
-	}
-	
-	return ret;
+	conf_take(conf, section, "subjectKeyIdentifier", ski, 0);
+	conf_take(conf, section, "authorityKeyIdentifier", aki, 0);
+	conf_take(conf, section, "basicConstraints", bc, 0);
+	conf_take(conf, section, "keyUsage", ku, 0);
+	conf_take(conf, section, "extendedKeyUsage", eku, 0);
+	conf_take(conf, section, "nsCertType", nct, 0);
 }
 
-int parse_x509_extensions(char** contents, int start_line, int end_line, int reqtype, void* void_params)
+static void parse_req_section(const clu_conf* conf, conf_req_csr_parameters* p)
 {
-	int ret = 0;
-	
-	if(reqtype == REQ_TYPE_CSR)
+	conf_find_section(conf, "req");
+	conf_take(conf, "req", "default_keyfile", &p->default_keyfile, 1);
+	conf_take(conf, "req", "default_md", &p->default_md, 1);
+	conf_take(conf, "req", "distinguished_name", &p->distinguished_name_tag, 1);
+	conf_take(conf, "req", "x509_extensions", &p->x509_extensions_tag, 1);
+
+	if(p->distinguished_name_tag != NULL && conf_find_section(conf, p->distinguished_name_tag))
 	{
-		conf_req_csr_parameters* req_params = void_params;
-		
-		ret = locate_value(contents, start_line, end_line, "subjectKeyIdentifier", &(req_params->subject_key_identifier),1);
-		ret = locate_value(contents, start_line, end_line, "authorityKeyIdentifier", &(req_params->authority_key_identifier),1);
-		ret = locate_value(contents, start_line, end_line, "basicConstraints", &(req_params->basic_contraints),1);
-		ret = locate_value(contents, start_line, end_line, "keyUsage", &(req_params->key_usage),1);
-		ret = locate_value(contents, start_line, end_line, "extendedKeyUsage", &(req_params->extended_key_usage),1);
-		ret = locate_value(contents, start_line, end_line, "nsCertType", &(req_params->ns_cert_type),1);
+		const char* dn = p->distinguished_name_tag;
+		conf_take(conf, dn, "countryName_default", &p->default_country, 0);
+		conf_take(conf, dn, "stateOrProvinceName_default", &p->default_state, 0);
+		conf_take(conf, dn, "localityName_default", &p->default_locality, 0);
+		conf_take(conf, dn, "0.organizationName_default", &p->default_org, 0);
+		conf_take(conf, dn, "organizationalUnitName_default", &p->default_orgunit, 0);
+		conf_take(conf, dn, "commonName_default", &p->default_commonname, 0);
+		conf_take(conf, dn, "emailAddress_default", &p->default_email, 0);
+		conf_take(conf, dn, "serialNumber_default", &p->default_serial, 0);
 	}
-	else if(reqtype == REQ_TYPE_CRT || reqtype == REQ_TYPE_EXTFILE)
+	if(p->x509_extensions_tag != NULL && conf_find_section(conf, p->x509_extensions_tag))
 	{
-		conf_req_crt_parameters* ca_params = void_params;
-		
-		ret = locate_value(contents, start_line, end_line, "subjectKeyIdentifier", &(ca_params->subject_key_identifier),1);
-		ret = locate_value(contents, start_line, end_line, "authorityKeyIdentifier", &(ca_params->authority_key_identifier),1);
-		ret = locate_value(contents, start_line, end_line, "basicConstraints", &(ca_params->basic_contraints),1);
-		ret = locate_value(contents, start_line, end_line, "keyUsage", &(ca_params->key_usage),1);
-		ret = locate_value(contents, start_line, end_line, "extendedKeyUsage", &(ca_params->extended_key_usage),1);
-		ret = locate_value(contents, start_line, end_line, "nsCertType", &(ca_params->ns_cert_type),1);
+		parse_x509_extensions(conf, p->x509_extensions_tag, &p->subject_key_identifier,
+			&p->authority_key_identifier, &p->basic_contraints, &p->key_usage,
+			&p->extended_key_usage, &p->ns_cert_type);
 	}
-	
-	return ret;
+}
+
+static void parse_crt_extensions(const clu_conf* conf, const char* section, conf_req_crt_parameters* p)
+{
+	parse_x509_extensions(conf, section, &p->subject_key_identifier, &p->authority_key_identifier,
+		&p->basic_contraints, &p->key_usage, &p->extended_key_usage, &p->ns_cert_type);
+}
+
+static void parse_ca_section(const clu_conf* conf, conf_req_crt_parameters* p)
+{
+	const char* ca;
+
+	if(!conf_find_section(conf, "ca"))
+	{
+		return;
+	}
+	conf_take(conf, "ca", "default_ca", &p->default_ca_tag, 1);
+	if(p->default_ca_tag == NULL || !conf_find_section(conf, p->default_ca_tag))
+	{
+		return;
+	}
+
+	ca = p->default_ca_tag;
+	conf_take(conf, ca, "dir", &p->pki_dir, 1);
+	conf_take(conf, ca, "certs", &p->certs_dir, 1);
+	conf_take(conf, ca, "crl_dir", &p->crl_dir, 1);
+	conf_take(conf, ca, "database", &p->database, 1);
+	conf_take(conf, ca, "new_certs_dir", &p->new_certs_dir, 1);
+	conf_take(conf, ca, "certificate", &p->certificate, 1);
+	conf_take(conf, ca, "serial", &p->serial, 1);
+	conf_take(conf, ca, "crl", &p->crl, 1);
+	conf_take(conf, ca, "private_key", &p->private_key, 1);
+	conf_take(conf, ca, "x509_extensions", &p->x509_extensions_tag, 1);
+	conf_take(conf, ca, "crl_extensions", &p->crl_extensions_tag, 1);
+	conf_take(conf, ca, "default_days", &p->default_days, 1);
+	conf_take(conf, ca, "default_crl_days", &p->default_crl_days, 1);
+	conf_take(conf, ca, "default_md", &p->default_md, 1);
+	conf_take(conf, ca, "preserve", &p->preserve, 1);
+	conf_take(conf, ca, "unique_subject", &p->unique_subject, 1);
+	conf_take(conf, ca, "policy", &p->policy_tag, 1);
+
+	if(p->x509_extensions_tag != NULL && conf_find_section(conf, p->x509_extensions_tag))
+	{
+		parse_crt_extensions(conf, p->x509_extensions_tag, p);
+	}
+	/* Shares the extension fields, so overwrites them: fixed in Phase 3C */
+	if(p->crl_extensions_tag != NULL && conf_find_section(conf, p->crl_extensions_tag))
+	{
+		parse_crt_extensions(conf, p->crl_extensions_tag, p);
+	}
 }
 
 int parse_config_file(const char* conffile, int reqtype, void* void_params)
 {
-	int ret = 0;
-	char** contents = NULL;
-	unsigned long lines = 0;
-	
+	clu_conf* conf;
+
 	if(conffile == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_NOTICE,"No config file provided. Skipping.\n");
-		return ret;
+		return 0;
 	}
-	
-	if((ret = read_config_file(conffile, &contents, &lines)) != 0)
+	if((conf = clu_conf_load(conffile)) == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Failed to read config file\n");
-		return ret;
+		return -1;
 	}
-	
-#ifdef DEBUG
-	// print the config file
-	for(unsigned long i = 0; i < lines; i++)
-	{
-		char* line = contents[i];
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"config_line %lu: %s\n",i, line);
-	}
-#endif
-	
-	if(reqtype == REQ_TYPE_CSR && void_params != NULL)
-	{
-		conf_req_csr_parameters* req_params = void_params;
-		// We need to hunt the "[ req ]" tag
-		int req_start_line = 0;
-		int req_end_line = 0;
-		if((ret = locate_tag(contents, lines, "req", &req_start_line, &req_end_line)) < 0)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ req ] not found in config file\n");
-			clu_strv_free(contents);
-			ret = 0;
-			return ret;
-		}
 
-		ret = locate_value(contents, req_start_line, req_end_line, "default_keyfile", &(req_params->default_keyfile),1);
-		ret = locate_value(contents, req_start_line, req_end_line, "default_md", &(req_params->default_md),1);
-		ret = locate_value(contents, req_start_line, req_end_line, "distinguished_name", &(req_params->distinguished_name_tag),1);
-		ret = locate_value(contents, req_start_line, req_end_line, "x509_extensions", &(req_params->x509_extensions_tag),1);
-		
-		ret = 0;
-		if(req_params->distinguished_name_tag != NULL)
-		{
-			// We found a distinguished name tag to try and hunt
-			int dnt_start_line = 0;
-			int dnt_end_line = 0;
-			if((ret = locate_tag(contents, lines, req_params->distinguished_name_tag, &dnt_start_line, &dnt_end_line)) < 0)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n",req_params->distinguished_name_tag);
-				ret = 0;
-			}
-			else
-			{
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "countryName_default", &(req_params->default_country),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "stateOrProvinceName_default", &(req_params->default_state),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "localityName_default", &(req_params->default_locality),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "0.organizationName_default", &(req_params->default_org),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "organizationalUnitName_default", &(req_params->default_orgunit),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "commonName_default", &(req_params->default_commonname),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "emailAddress_default", &(req_params->default_email),1);
-				ret = locate_value(contents, dnt_start_line, dnt_end_line, "serialNumber_default", &(req_params->default_serial),1);
-				
-				ret = 0;
-			}
-		}
-		if(req_params->x509_extensions_tag != NULL)
-		{
-			// We found a x509 extensions tag to try and hunt
-			int xet_start_line = 0;
-			int xet_end_line = 0;
-			if((ret = locate_tag(contents, lines, req_params->x509_extensions_tag, &xet_start_line, &xet_end_line)) < 0)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n",req_params->x509_extensions_tag);
-				ret = 0;
-			}
-			else
-			{
-				ret = parse_x509_extensions(contents, xet_start_line, xet_end_line, reqtype, (void*)req_params);
-				
-				ret = 0;
-			}
-		}
-	}
-	else if(reqtype == REQ_TYPE_CRT && void_params != NULL)
+	if(void_params != NULL)
 	{
-		conf_req_crt_parameters* ca_params = void_params;
-		// We need to hunt the "[ ca ]" tag
-		int ca_start_line = 0;
-		int ca_end_line = 0;
-		
-		if((ret = locate_tag(contents, lines, "ca", &ca_start_line, &ca_end_line)) < 0)
+		if(reqtype == REQ_TYPE_CSR)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ ca ] not found in config file\n");
-			clu_strv_free(contents);
-			ret = 0;
-			return ret;
+			parse_req_section(conf, void_params);
 		}
-		
-		ret = locate_value(contents, ca_start_line, ca_end_line, "default_ca", &(ca_params->default_ca_tag),1);
-		
-		ret = 0;
-		if(ca_params->default_ca_tag != NULL)
+		else if(reqtype == REQ_TYPE_CRT)
 		{
-			// We found a default ca tag to try and hunt
-			int dca_start_line = 0;
-			int dca_end_line = 0;
-			if((ret = locate_tag(contents, lines, ca_params->default_ca_tag, &dca_start_line, &dca_end_line)) < 0)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n",ca_params->default_ca_tag);
-				ret = 0;
-			}
-			else
-			{
-				ret = locate_value(contents, dca_start_line, dca_end_line, "dir", &(ca_params->pki_dir),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "certs", &(ca_params->certs_dir),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "crl_dir", &(ca_params->crl_dir),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "database", &(ca_params->database),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "new_certs_dir", &(ca_params->new_certs_dir),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "certificate", &(ca_params->certificate),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "serial", &(ca_params->serial),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "crl", &(ca_params->crl),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "private_key", &(ca_params->private_key),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "x509_extensions", &(ca_params->x509_extensions_tag),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "crl_extensions", &(ca_params->crl_extensions_tag),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "default_days", &(ca_params->default_days),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "default_crl_days", &(ca_params->default_crl_days),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "default_md", &(ca_params->default_md),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "preserve", &(ca_params->preserve),1);
-				ret = locate_value(contents, dca_start_line, dca_end_line, "unique_subject", &(ca_params->unique_subject),1);
-				
-				ret = locate_value(contents, dca_start_line, dca_end_line, "policy", &(ca_params->policy_tag),1); // Don't chase
-				
-				ret = 0;
-				
-				if(ca_params->x509_extensions_tag != NULL)
-				{
-					// We found a x509 extensions tag to try and hunt
-					int xet_start_line = 0;
-					int xet_end_line = 0;
-					if((ret = locate_tag(contents, lines, ca_params->x509_extensions_tag, &xet_start_line, &xet_end_line)) < 0)
-					{
-						mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n",ca_params->x509_extensions_tag);
-						ret = 0;
-					}
-					else
-					{
-						ret = parse_x509_extensions(contents, xet_start_line, xet_end_line, reqtype, (void*)ca_params);
-						
-						ret = 0;
-					}
-				}
-				
-				if(ca_params->crl_extensions_tag != NULL)
-				{
-					// We found a CRL extensions tag to try and hunt
-					int cet_start_line = 0;
-					int cet_end_line = 0;
-					if((ret = locate_tag(contents, lines, ca_params->crl_extensions_tag, &cet_start_line, &cet_end_line)) < 0)
-					{
-						mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ %s ] not found in config file\n",ca_params->crl_extensions_tag);
-						ret = 0;
-					}
-					else
-					{
-						ret = parse_x509_extensions(contents, cet_start_line, cet_end_line, reqtype, (void*)ca_params);
-						
-						ret = 0;
-					}
-				}
-			}
+			parse_ca_section(conf, void_params);
+		}
+		else if(reqtype == REQ_TYPE_EXTFILE)
+		{
+			/* As openssl: the section named by "extensions", else the default section */
+			const char* section = clu_conf_get_in(conf, NULL, "extensions");
+			parse_crt_extensions(conf, section, void_params);
 		}
 	}
-	else if(reqtype == REQ_TYPE_EXTFILE && void_params != NULL)
-	{
-		// The extension file should not contain any tags, just key=value pairs
-		// So search the entire file 0..length
-		conf_req_crt_parameters* ca_params = void_params;
-		ret = parse_x509_extensions(contents, 0, lines, reqtype, (void*)ca_params);
-		
-		ret = 0;
-	}
-	
-	clu_strv_free(contents);
-	return ret;
+
+	clu_conf_free(conf);
+	return 0;
 }
 
 /*

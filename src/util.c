@@ -227,7 +227,7 @@ void clu_strv_free(char** v)
 	free(v);
 }
 
-char** clu_read_lines(const char* path, unsigned long* count)
+char* clu_read_file(const char* path, size_t* length)
 {
 	struct stat st;
 	FILE* f;
@@ -235,9 +235,7 @@ char** clu_read_lines(const char* path, unsigned long* count)
 	size_t cap = 1024;
 	size_t len = 0;
 	size_t got;
-	char** lines;
 
-	*count = 0;
 	if(stat(path, &st) != 0 || S_ISDIR(st.st_mode))
 	{
 		return NULL;
@@ -262,7 +260,23 @@ char** clu_read_lines(const char* path, unsigned long* count)
 	}
 	fclose(f);
 	data[len] = '\0';
+	if(length != NULL)
+	{
+		*length = len;
+	}
+	return data;
+}
 
+char** clu_read_lines(const char* path, unsigned long* count)
+{
+	char* data;
+	char** lines;
+
+	*count = 0;
+	if((data = clu_read_file(path, NULL)) == NULL)
+	{
+		return NULL;
+	}
 	lines = clu_split(data, "\r\n", -1, count);
 	free(data);
 	return lines;

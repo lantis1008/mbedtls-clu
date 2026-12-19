@@ -197,9 +197,6 @@ void initialise_conf_req_crt_parameters(conf_req_crt_parameters* X);
 /* Config parsing functions */
 /* Config file to use: -config, else $MBEDTLS_CONF, else $OPENSSL_CONF (if compat). NULL if none */
 const char* clu_resolve_config(const char* cli_conf);
-int read_config_file(const char* conffile, char*** contents, unsigned long* lines);
-int locate_tag(char** haystack, unsigned long haystack_size, char* needle, int* needleLoc, int* endNeedleLoc);
-int locate_value(char** haystack, int startline, int endline, char* needle, char** value, int keepsearching);
 int parse_config_file(const char* conffile, int reqtype, void* void_params);
 
 int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b);

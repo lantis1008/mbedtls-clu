@@ -55,6 +55,12 @@ char** clu_split(const char* s, const char* seps, int max_pieces, unsigned long*
 void clu_strv_free(char** v);
 
 /*
+ * Read a whole file into a NUL-terminated string. Returns NULL if it can't be
+ * read or is a directory. length may be NULL.
+ */
+char* clu_read_file(const char* path, size_t* length);
+
+/*
  * Read a file as non-empty lines (CR and LF both end a line). Returns NULL
  * if the file can't be read or is a directory.
  */
