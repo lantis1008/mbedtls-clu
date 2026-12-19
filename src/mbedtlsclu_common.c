@@ -794,3 +794,101 @@ int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng)
 	return mbedtls_x509write_crt_der((mbedtls_x509write_cert*)crt, buf, size,
 									 mbedtls_ctr_drbg_random, &rng->ctr_drbg);
 }
+
+static int clu_opt_error(const clu_opts* parser, const char* fmt, const char* arg)
+{
+	fprintf(stderr, "%s: ", parser->prog);
+	fprintf(stderr, fmt, arg);
+	fprintf(stderr, "\n%s: Use -help for summary.\n", parser->prog);
+	return CLU_OPTS_ERROR;
+}
+
+int clu_parse_opts(int argc, char** argv, int argi, clu_opts* parser)
+{
+	parser->npos = 0;
+
+	for(int i = argi; i < argc; i++)
+	{
+		const char* arg = argv[i];
+		const clu_opt* opt = NULL;
+		const char* value = NULL;
+
+		if(arg[0] != '-' || arg[1] == '\0')
+		{
+			if(parser->npos >= parser->max_pos)
+			{
+				return clu_opt_error(parser, "Extra argument: %s", arg);
+			}
+			parser->pos[parser->npos++] = arg;
+			continue;
+		}
+		if(strcmp(arg, "-help") == 0)
+		{
+			return CLU_OPTS_HELP;
+		}
+
+		for(const clu_opt* o = parser->opts; o->name != NULL; o++)
+		{
+			if(strcmp(arg, o->name) == 0)
+			{
+				opt = o;
+				break;
+			}
+		}
+		if(opt == NULL)
+		{
+			if(parser->unknown != NULL && parser->unknown(parser->unknown_ctx, arg, NULL) == 0)
+			{
+				continue;
+			}
+			return clu_opt_error(parser, "Unknown option: %s", arg);
+		}
+
+		if(opt->kind == CLU_OPT_STR || opt->kind == CLU_OPT_FORMAT || opt->kind == CLU_OPT_FN_ARG)
+		{
+			if(i + 1 >= argc)
+			{
+				return clu_opt_error(parser, "Option %s needs a value", arg);
+			}
+			value = argv[++i];
+		}
+
+		switch(opt->kind)
+		{
+			case CLU_OPT_FLAG:
+				*(int*)opt->target = opt->value;
+				break;
+			case CLU_OPT_STR:
+				*(const char**)opt->target = value;
+				break;
+			case CLU_OPT_FORMAT:
+				if(strcasecmp(value, "PEM") == 0)
+				{
+					*(int*)opt->target = FORMAT_PEM;
+				}
+				else if(strcasecmp(value, "DER") == 0)
+				{
+					*(int*)opt->target = FORMAT_DER;
+				}
+				else
+				{
+					return clu_opt_error(parser, "Invalid format (expected PEM or DER): %s", value);
+				}
+				break;
+			case CLU_OPT_FN:
+			case CLU_OPT_FN_ARG:
+				if(opt->fn(opt->target, arg, value) != 0)
+				{
+					fprintf(stderr, "%s: Use -help for summary.\n", parser->prog);
+					return CLU_OPTS_ERROR;
+				}
+				break;
+		}
+	}
+	return CLU_OPTS_OK;
+}
+
+void clu_usage(const char* usage, int requested)
+{
+	fputs(usage, requested ? stdout : stderr);
+}

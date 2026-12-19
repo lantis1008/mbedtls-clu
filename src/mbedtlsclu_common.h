@@ -51,6 +51,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <limits.h>
 #include <time.h>
 #include <errno.h>
 
@@ -222,4 +224,45 @@ int clu_write_output(const char* path, int format, const char* label, clu_der_fn
 
 /* clu_der_fn for an mbedtls_x509write_cert; needs a seeded rng */
 int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng);
+
+/*
+ * Command-line options. Each utility describes its options in a clu_opt
+ * table terminated by { NULL }. -help is handled by clu_parse_opts itself.
+ */
+#define CLU_OPT_FLAG	0	/* no value: *(int*)target = value */
+#define CLU_OPT_STR		1	/* value: *(const char**)target = value; last one wins */
+#define CLU_OPT_FORMAT	2	/* value PEM|DER: *(int*)target = FORMAT_PEM or FORMAT_DER */
+#define CLU_OPT_FN		3	/* no value: fn(target, name, NULL) */
+#define CLU_OPT_FN_ARG	4	/* value: fn(target, name, value) */
+
+/* Option callback: return 0 to accept, non-zero to reject (after logging why) */
+typedef int (*clu_opt_fn)(void* ctx, const char* name, const char* value);
+
+typedef struct clu_opt {
+	const char* name;
+	int kind;
+	void* target;
+	int value;
+	clu_opt_fn fn;
+} clu_opt;
+
+typedef struct clu_opts {
+	const char* prog;		/* utility name, for messages */
+	const clu_opt* opts;
+	clu_opt_fn unknown;		/* optional: offered unrecognised "-x" options, ctx = unknown_ctx */
+	void* unknown_ctx;
+	const char** pos;		/* positional (non "-x") arguments are stored here */
+	int max_pos;
+	int npos;				/* out: number stored */
+} clu_opts;
+
+#define CLU_OPTS_OK		0
+#define CLU_OPTS_HELP	1
+#define CLU_OPTS_ERROR	-1
+
+/* Parse argv[argi..]. Errors are logged OpenSSL-style before returning CLU_OPTS_ERROR */
+int clu_parse_opts(int argc, char** argv, int argi, clu_opts* parser);
+
+/* Print usage text: stdout when asked for (-help), stderr after an error */
+void clu_usage(const char* usage, int requested);
 #endif

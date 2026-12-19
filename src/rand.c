@@ -53,8 +53,6 @@ int rand_main(int argc, char** argv, int argi)
 {
     int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
-    int i;
-    char *p;
     clu_rng rng;
     const char* pers = "rand";
 	
@@ -69,36 +67,36 @@ int rand_main(int argc, char** argv, int argi)
 	mbedtls_mpi_init(&randval);
 	
 	
-	if(argc < 2)
+	const char* numbytes_arg = NULL;
+	char* endp;
+	long n;
+	const clu_opt opts[] = {
+		{ "-hex", CLU_OPT_FLAG, &output_format, OUTPUT_FORMAT_HEX, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "rand", opts, NULL, NULL, &numbytes_arg, 1, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
+			exit_code = MBEDTLS_EXIT_SUCCESS;
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
+	}
+	if(numbytes_arg == NULL)
+	{
+		clu_usage(USAGE, 0);
 		goto exit;
 	}
-	
-	for(i = argi; i < argc; i++)
+	n = strtol(numbytes_arg, &endp, 10);
+	if(*endp != '\0' || n < 0 || n > INT_MAX)
 	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
-		{
-			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-hex") == 0)
-		{
-			output_format = OUTPUT_FORMAT_HEX;
-		}
-		else if(i == argc - 1)
-		{
-			// Last arg should be the number of bytes
-			numbytes = atoi(p);
-		}
-		else
-		{
-			goto usage;
-		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "rand: Invalid number of bytes: %s\n", numbytes_arg);
+		goto exit;
 	}
+	numbytes = (int)n;
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: output_format: %s\n", (output_format == OUTPUT_FORMAT_HEX ? "HEX" : "??"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: numbytes: %d\n", numbytes);
@@ -106,7 +104,6 @@ usage:
 	/*
      * 0. Seed the PRNG
      */
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Seeding the random number generator...");
     if ((ret = clu_rng_seed(&rng, pers)) != 0) {
     	goto exit;
     }
