@@ -329,13 +329,54 @@ static void discard_new(const char* path)
 	free(tmp);
 }
 
-int ca_db_save(ca_db* db, int write_attr)
+/* Write each file to .new, then keep .old copies, then rename every .new into place */
+static int commit_files(int n, const char* const paths[], const char* const contents[])
 {
+	int ret = -1;
+	int i;
+
+	for(i = 0; i < n && write_new(paths[i], contents[i]) == 0; i++);
+	if(i == n)
+	{
+		for(i = 0; i < n && keep_old(paths[i]) == 0; i++);
+	}
+	if(i == n)
+	{
+		for(i = 0; i < n && commit_new(paths[i]) == 0; i++);
+		ret = (i == n ? 0 : -1);
+	}
+	for(int j = 0; j < n; j++)
+	{
+		discard_new(paths[j]);
+	}
+	return ret;
+}
+
+static char* serial_content(const mbedtls_mpi* serial)
+{
+	char buf[1024];
+	size_t olen = 0;
+	int ret;
+
+	if((ret = mbedtls_mpi_write_string(serial, 16, buf, sizeof(buf), &olen)) != 0)
+	{
+		clu_err(ret, "Formatting the serial");
+		return NULL;
+	}
+	return clu_strcat(2, buf, "\n");
+}
+
+int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls_mpi* next_serial)
+{
+	const char* paths[3];
+	const char* contents[3];
+	int n = 0;
 	char* content;
 	size_t total = 1;
 	size_t used = 0;
 	char* attr = clu_strcat(2, db->path, ".attr");
 	char* attr_content = clu_strcat(3, "unique_subject = ", (db->unique_subject ? db->unique_subject : "yes"), "\n");
+	char* serial = NULL;
 	int ret = -1;
 
 	for(size_t i = 0; i < db->count; i++)
@@ -359,20 +400,23 @@ int ca_db_save(ca_db* db, int write_attr)
 			e->expiration_date, e->revocation_date, e->serial, e->filename, e->dn);
 	}
 
-	/* Everything is written before anything is replaced */
-	if(write_new(db->path, content) == 0 && (!write_attr || write_new(attr, attr_content) == 0))
+	if(serial_path == NULL || (serial = serial_content(next_serial)) != NULL)
 	{
-		if(keep_old(db->path) == 0 && (!write_attr || keep_old(attr) == 0) &&
-			commit_new(db->path) == 0 && (!write_attr || commit_new(attr) == 0))
+		if(serial != NULL)
 		{
-			ret = 0;
+			paths[n] = serial_path;
+			contents[n++] = serial;
 		}
+		paths[n] = db->path;
+		contents[n++] = content;
+		if(write_attr)
+		{
+			paths[n] = attr;
+			contents[n++] = attr_content;
+		}
+		ret = commit_files(n, paths, contents);
 	}
-	if(ret != 0)
-	{
-		discard_new(db->path);
-		discard_new(attr);
-	}
+	free(serial);
 	free(content);
 	free(attr);
 	free(attr_content);
@@ -457,28 +501,12 @@ int ca_serial_read(const char* path, mbedtls_mpi* serial)
 
 int ca_serial_write(const char* path, const mbedtls_mpi* next)
 {
-	char buf[1024];
-	size_t olen = 0;
-	char* content;
-	int ret;
+	char* content = serial_content(next);
+	int ret = -1;
 
-	if((ret = mbedtls_mpi_write_string(next, 16, buf, sizeof(buf), &olen)) != 0)
+	if(content != NULL)
 	{
-		clu_err(ret, "Formatting the serial");
-		return ret;
-	}
-	content = clu_strcat(2, buf, "\n");
-	ret = -1;
-	if(write_new(path, content) == 0)
-	{
-		if(keep_old(path) == 0 && commit_new(path) == 0)
-		{
-			ret = 0;
-		}
-		else
-		{
-			discard_new(path);
-		}
+		ret = commit_files(1, &path, (const char* const*)&content);
 	}
 	free(content);
 	return ret;

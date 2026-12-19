@@ -144,6 +144,10 @@ int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, 
 /* PEM-encode DER with "-----BEGIN <label>-----" armour into a new NUL-terminated string */
 int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char** pem);
 
+/* Open path for writing, or stdout if NULL. Logs and returns NULL on failure */
+FILE* clu_open_output(const char* path);
+/* Write der (PEM-encoded if format is PEM) to f from clu_open_output, then close it */
+int clu_write_der_to(FILE* f, const char* path, int format, const char* label, const unsigned char* der, size_t len);
 /* Write DER as format (FORMAT_DER, or FORMAT_PEM with label) to path, or stdout if NULL. Logs errors */
 int clu_write_der_blob(const char* path, int format, const char* label, const unsigned char* der, size_t len);
 

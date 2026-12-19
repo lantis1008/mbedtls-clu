@@ -56,11 +56,12 @@ int ca_db_subject_in_use(const ca_db* db, const char* dn);
 void ca_db_add(ca_db* db, const char* expiration_date, const char* serial, const char* dn);
 
 /*
- * Mark expired entries, then write the database (and .attr if write_attr):
- * each file is written to .new, the current one copied to .old, and .new
- * renamed over it, so a complete file always exists. Returns 0 or -1.
+ * Mark expired entries, then write the database, .attr if write_attr, and
+ * next_serial to serial_path if given. Every file is written to .new before
+ * any is replaced; each current file is copied to .old and .new renamed over
+ * it, so a complete file always exists. Returns 0 or -1.
  */
-int ca_db_save(ca_db* db, int write_attr);
+int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls_mpi* next_serial);
 
 /* A name in openssl's index.txt form: /C=GB/O=Acme, Inc./CN=x */
 char* ca_db_dn(const mbedtls_x509_name* name);

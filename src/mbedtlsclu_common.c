@@ -445,12 +445,22 @@ int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char
 	return ret;
 }
 
-int clu_write_der_blob(const char* path, int format, const char* label, const unsigned char* der, size_t len)
+FILE* clu_open_output(const char* path)
+{
+	FILE* f = (path == NULL ? stdout : fopen(path, "wb"));
+
+	if(f == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", path, strerror(errno));
+	}
+	return f;
+}
+
+int clu_write_der_to(FILE* f, const char* path, int format, const char* label, const unsigned char* der, size_t len)
 {
 	const unsigned char* data = der;
 	size_t n = len;
 	char* pem = NULL;
-	FILE* f;
 	int ret = 0;
 
 	if(format == FORMAT_PEM)
@@ -458,19 +468,16 @@ int clu_write_der_blob(const char* path, int format, const char* label, const un
 		if((ret = clu_pem_encode(label, der, len, &pem)) != 0)
 		{
 			clu_err(ret, "PEM encoding");
+			if(path != NULL)
+			{
+				fclose(f);
+			}
 			return ret;
 		}
 		data = (const unsigned char*)pem;
 		n = strlen(pem);
 	}
 
-	f = (path == NULL ? stdout : fopen(path, "wb"));
-	if(f == NULL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", path, strerror(errno));
-		free(pem);
-		return -1;
-	}
 	if(fwrite(data, 1, n, f) != n)
 	{
 		ret = -1;
@@ -485,6 +492,17 @@ int clu_write_der_blob(const char* path, int format, const char* label, const un
 	}
 	free(pem);
 	return ret;
+}
+
+int clu_write_der_blob(const char* path, int format, const char* label, const unsigned char* der, size_t len)
+{
+	FILE* f = clu_open_output(path);
+
+	if(f == NULL)
+	{
+		return -1;
+	}
+	return clu_write_der_to(f, path, format, label, der, len);
 }
 
 int clu_write_output(const char* path, int format, const char* label, clu_der_fn fn, void* obj, clu_rng* rng)

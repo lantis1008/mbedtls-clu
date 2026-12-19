@@ -168,6 +168,10 @@ int ca_main(int argc, char** argv, int argi)
 	
 	ca_db db;
 	char* db_dn = NULL;
+	FILE* crt_out = NULL;
+	unsigned char* crt_buf = NULL;
+	unsigned char* crt_der = NULL;
+	size_t crt_len = 0;
 
     /*
      * Set to sane values
@@ -440,7 +444,7 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.1. Writing the updated database
 		 */
-		if((ret = ca_db_save(&db, 0)) != 0)
+		if((ret = ca_db_save(&db, 0, NULL, NULL)) != 0)
 		{
 			goto exit;
 		}
@@ -822,26 +826,45 @@ int ca_main(int argc, char** argv, int argi)
 		}
 
 		/*
-		 * 1.2. Writing the certificate
+		 * 1.2. Sign in memory and open the output, before any state changes
 		 */
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
-		fflush(stdout);
-
-		if ((ret = clu_write_output(outfile, FORMAT_PEM, "CERTIFICATE", clu_crt_der, &crt, &rng)) != 0) {
+		if ((ret = clu_encode_der(clu_crt_der, &crt, &rng, &crt_buf, &crt_der, &crt_len)) != 0) {
+			clu_err(ret, "Signing the certificate");
 			goto exit;
 		}
-
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
+		if ((crt_out = clu_open_output(outfile)) == NULL) {
+			ret = -1;
+			goto exit;
+		}
 		
 		/*
-		 * 1.3. Writing the updated serial
+		 * 1.3. Commit the serial and database together
 		 */
-		if(conf_serial != NULL)
 		{
 			mbedtls_mpi next;
 			mbedtls_mpi_init(&next);
-			ret = mbedtls_mpi_add_int(&next, &serial, 1);
-			if(ret == 0)
+			if((ret = mbedtls_mpi_add_int(&next, &serial, 1)) != 0)
+			{
+				clu_err(ret, "Incrementing the serial");
+			}
+			else if(conf_database != NULL)
+			{
+				char serial_hex[1024];
+				size_t serial_len = 0;
+				char* expiry = clu_strcat(2, time_notafter + 2, "Z");
+
+				if((ret = mbedtls_mpi_write_string(&serial, 16, serial_hex, sizeof(serial_hex), &serial_len)) != 0)
+				{
+					clu_err(ret, "Formatting the serial");
+				}
+				else
+				{
+					ca_db_add(&db, expiry, serial_hex, db_dn);
+					ret = ca_db_save(&db, 1, conf_serial, &next);
+				}
+				free(expiry);
+			}
+			else if(conf_serial != NULL)
 			{
 				ret = ca_serial_write(conf_serial, &next);
 			}
@@ -853,33 +876,27 @@ int ca_main(int argc, char** argv, int argi)
 		}
 		
 		/*
-		 * 1.4. Writing the updated database
+		 * 1.4. Writing the certificate
 		 */
-		if(conf_database != NULL)
-		{
-			char serial_hex[1024];
-			size_t serial_len = 0;
-			char* expiry = clu_strcat(2, time_notafter + 2, "Z");
-
-			if((ret = mbedtls_mpi_write_string(&serial, 16, serial_hex, sizeof(serial_hex), &serial_len)) != 0)
-			{
-				free(expiry);
-				clu_err(ret, "Formatting the serial");
-				goto exit;
-			}
-			ca_db_add(&db, expiry, serial_hex, db_dn);
-			free(expiry);
-			if((ret = ca_db_save(&db, 1)) != 0)
-			{
-				goto exit;
-			}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
+		ret = clu_write_der_to(crt_out, outfile, FORMAT_PEM, "CERTIFICATE", crt_der, crt_len);
+		crt_out = NULL;
+		if (ret != 0) {
+			goto exit;
 		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 	}
 
     exit_code = MBEDTLS_EXIT_SUCCESS;
 
 exit:
 
+    if (crt_out != NULL && outfile != NULL) {
+        // Nothing was committed, so drop the empty output
+        fclose(crt_out);
+        remove(outfile);
+    }
+    free(crt_buf);
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     mbedtls_x509_csr_free(&csr);
 #endif /* MBEDTLS_X509_CSR_PARSE_C */

@@ -31,3 +31,8 @@ assert_exit_nonzero "$LAST_EXIT" "an unwritable database directory should fail"
 [ -f db/index.txt ] || fail "index.txt should still exist after a failed save"
 [ -f db/index.txt.new ] && fail "no index.txt.new should be left behind"
 assert_empty_file db/index.txt "the database should be unchanged"
+# Nothing is committed when the save fails, as in openssl
+assert_eq "$(cat serial)" "1000" "the serial should not advance"
+[ -e ro.pem ] && fail "no certificate should be written"
+[ -e serial.new ] && fail "no serial.new should be left behind"
+exit 0
