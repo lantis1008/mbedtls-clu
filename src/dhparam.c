@@ -123,6 +123,18 @@ static int dhm_params_der(void* obj, unsigned char* buf, size_t size, clu_rng* r
 	return clu_dhm_params_write_der(params->G, params->P, buf, size);
 }
 
+static int print_dhm_text(mbedtls_mpi* G, mbedtls_mpi* P)
+{
+	int ret;
+
+	mbedtls_printf("\nDH Parameters: (%zd bit)\n",mbedtls_mpi_bitlen(P));
+	if((ret = print_mpi_hex_text(P, "P")) == 0)
+	{
+		ret = print_mpi_inthex_text(G, "G");
+	}
+	return ret;
+}
+
 int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_format, const char* output_file)
 {
 	int ret;
@@ -146,11 +158,7 @@ int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_for
 			free(buf);
 			return ret;
 		}
-		mbedtls_printf("\nDH Parameters: (%zd bit)\n",mbedtls_mpi_bitlen(P));
-		if((ret = print_mpi_hex_text(P, "P")) == 0)
-		{
-			ret = print_mpi_inthex_text(G, "G");
-		}
+		ret = print_dhm_text(G, P);
 		// To stdout, the PEM written below follows the text directly
 		if(ret == 0 && output_file != NULL)
 		{
@@ -226,11 +234,6 @@ int dhparam_main(int argc, char** argv, int argi)
 		nbits_given = 1;
 	}
 
-	if(noout)
-	{
-		text = 0;
-	}
-	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"out: %s\n", outfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"outform: %s\n", (output_format == FORMAT_PEM ? "PEM" : "DER"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"noout: %d\n", noout);
@@ -397,9 +400,10 @@ int dhparam_main(int argc, char** argv, int argi)
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n\n");
 	}
-	else
+	else if(text && print_dhm_text(&G, &P) != 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . No Out requested...\n");
+		// -noout still prints -text, as with openssl
+		goto exit;
 	}
 
     exit_code = MBEDTLS_EXIT_SUCCESS;

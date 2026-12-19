@@ -20,16 +20,16 @@ mbedtls-clu genpkey [options]
 | `-out` | `outfile` | Output file |
 | `-outform` | `PEM\|DER` | Output format |
 | `-text` | | Print the private key in text form |
-| `-pass` | `val` | **UNSUPPORTED** — listed for compatibility, has no effect |
-| `-*` | | **UNSUPPORTED** — cipher-to-encrypt-the-key flags accepted for compatibility, have no effect |
+| `-pass` | `val` | **Not supported** — rejected with an error; keys are always written unencrypted |
+| `-*` | | **Not supported** — cipher flags (e.g. `-aes256`) are rejected with an error |
 
 ### `-pkeyopt` values
 
 | Option | Applies to | Description |
 |---|---|---|
 | `rsa_keygen_bits:<bits>` | `-algorithm rsa` | RSA key size; default 2048 |
-| `ec_paramgen_curve:<curve>` | `-algorithm ec` | EC curve — **mbedtls's own curve names only** (e.g. `secp256r1`), not OpenSSL aliases (e.g. `prime256v1`) — see gap below |
-| `ec_param_enc:named_curve\|explicit` | `-algorithm ec` | Parsed but has no effect — see gap below |
+| `ec_paramgen_curve:<curve>` (or `group:<curve>`) | `-algorithm ec` | EC curve, **required**: mbedtls's names (e.g. `secp256r1`) or OpenSSL's (`prime256v1`, `P-256`, `P-384`, `P-521`, ...) |
+| `ec_param_enc:named_curve` | `-algorithm ec` | Accepted; `explicit` is refused, since mbedtls writes named curves only |
 
 Run `mbedtls-clu genpkey -help` for the full list of accepted curve names.
 
@@ -46,9 +46,7 @@ Full details in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
 - **Only `rsa` and `ec`** — no dsa/ed25519/dh key types.
-- **`ec_paramgen_curve` only accepts mbedtls's own curve names**, not
-  OpenSSL's common aliases for the same curves.
-- **`ec_param_enc` is parsed but has no effect** — `named_curve` and
-  `explicit` produce identical output (always named-curve form).
+- **`ec_param_enc:explicit` is refused.** Keys are always written with a
+  named curve.
 - **No private-key passphrase/encryption support** — `-pass` and cipher
   selection are explicitly unsupported.

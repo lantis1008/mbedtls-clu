@@ -15,10 +15,10 @@ mbedtls-clu dhparam [options] [numbits]
 | `-help` | | Display usage summary |
 | `-in` | `infile` | Input DH params file (skips generation; use with `-check`/`-out`/`-text`) |
 | `-check` | | Check the parameters are valid/safe |
-| `-out` | `outfile` | Output file |
+| `-out` | `outfile` | Output file (default: stdout) |
 | `-outform` | `PEM\|DER` | Output format |
 | `-text` | | Print a text form of the DH parameters |
-| `-noout` | | Don't output the DH parameters |
+| `-noout` | | Don't output the DH parameters (`-text` is still printed) |
 | `-2` | | Generate using generator 2 (default) |
 | `-3` | | Generate using generator 3 |
 | `-5` | | Generate using generator 5 |
@@ -33,9 +33,9 @@ mbedtls-clu dhparam [options] [numbits]
   before the write step.
 - Without `-in`, `dhparam` generates new parameters at `numbits` (default
   2048) using the selected generator.
-- **`-out` has no stdout fallback.** If `-out` is omitted and `-noout` is
-  not given, nothing is written anywhere — unlike real OpenSSL, which
-  defaults `-out` to stdout.
+- Without `-out` the parameters go to stdout, as in OpenSSL.
+- `-noout` suppresses the parameters but not `-text`, so
+  `-in dh.pem -text -noout` prints just the text, as in OpenSSL.
 
 ## Examples
 
@@ -66,22 +66,8 @@ mbedtls-clu dhparam -in dh.pem -check -outform DER -out dh.der
 ## Known differences/gaps vs OpenSSL
 
 Full details in
-[`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md); one
-additional gap found and verified while writing this page, not yet in that
-file:
+[`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **`-noout` and `-text`, if given as the very last command-line token,
-  are silently misparsed as the `numbits` positional argument instead of
-  taking effect.** The argument parser only recognizes `-noout`/`-text`
-  when *something else follows them* on the command line (an off-by-one in
-  the bounds check, `i + 1 < argc`, that both flags share). Concretely,
-  `dhparam -in dh.pem -check -noout` is silently reinterpreted as
-  "generate new 0-bit parameters" — `-in` is ignored (`Warning, input file
-  dh.pem ignored`) and the run fails outright
-  (`mbedtls_mpi_gen_prime returned -4`). **Workaround**: always put
-  `-noout`/`-text` before another flag, e.g.
-  `dhparam -in dh.pem -noout -check` (works correctly), never last.
-- **`-check` without `-out` writes nothing** — real OpenSSL's
-  `dhparam -in x.pem -check` (no `-out`, no `-noout`) both reports the
-  check result *and* prints the PEM to stdout by defaulting `-out` to
-  stdout; mbedtls-clu only reports the check result.
+- **`-text` layout differs from OpenSSL's**, and with `-out` the text goes
+  to stdout rather than into the file.
+- **No `-inform`, `-dsaparam`, `-verbose` or `-quiet`.**

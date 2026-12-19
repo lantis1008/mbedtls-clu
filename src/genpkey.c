@@ -68,12 +68,6 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 }
 #endif
 
-#if defined(MBEDTLS_ECP_C)
-#define DFL_EC_CURVE            mbedtls_ecp_curve_list()->grp_id
-#else
-#define DFL_EC_CURVE            0
-#endif
-
 #if defined(MBEDTLS_FS_IO)
 #define USAGE_DEV_RANDOM \
 	"    -usedevrandom			Use /dev/random (default no)\n"
@@ -83,17 +77,14 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 
 #if defined(MBEDTLS_ECP_C)
 #define USAGE_EC_PKEYOPT \
-	"    ec_paramgen_curve:curve			Sets which curve for EC key. See available curves\n"	\
-	"    ec_param_enc:named_curve|explicit	Sets the format for EC key parameters\n"
+	"    ec_paramgen_curve:curve			The curve for an EC key (required); group:curve also works\n"	\
+	"    ec_param_enc:named_curve		EC parameter format (explicit is not supported)\n"
 #else
 #define USAGE_EC_PKEYOPT ""
 #endif /* MBEDTLS_ECP_C */
 
 #define FORMAT_NAMED_CURVE 0
-#define FORMAT_EXPLICIT 1
 
-#define EC_PUB_FORMAT_COMPRESSED 0
-#define EC_PUB_FORMAT_UNCOMPRESSED 1
 
 #define DFL_TYPE                MBEDTLS_PK_RSA
 #define DFL_RSA_KEYSIZE         2048
@@ -106,7 +97,7 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
     "\n usage: genpkey [options]\n"																	\
     "\n\n General options:\n"																		\
     "    -help					Display this summary\n"												\
-    "    -algorithm val			The public key algorithm (rsa or ec)\n"								\
+    "    -algorithm val			The public key algorithm: RSA or EC (any case)\n"								\
     "    -pkeyopt val			Set the public key algorithm option as opt:value\n"					\
     USAGE_DEV_RANDOM																				\
 	"\n\n Output options:\n"																		\
@@ -132,96 +123,26 @@ int genpkey_main(void)
 }
 #else
 
-static int mbedtls_ecp_point_get_coordinates(const mbedtls_ecp_group *grp,
-                                      const mbedtls_ecp_point *pt,
-                                      mbedtls_mpi *X,
-                                      mbedtls_mpi *Y,
-                                      mbedtls_mpi *Z /* optional, can be NULL */)
+/* The public point, uncompressed, as fixed-width hex in openssl's layout */
+static int print_ec_pub_text(const mbedtls_ecp_group* grp, const mbedtls_ecp_point* pt)
 {
-    int ret = 0;
-    unsigned char buf[MBEDTLS_ECP_MAX_PT_LEN];
-    size_t olen = 0;
-    size_t coord_len = (grp->pbits + 7) / 8;
+	unsigned char bin[MBEDTLS_ECP_MAX_PT_LEN];
+	char hex[2 * MBEDTLS_ECP_MAX_PT_LEN + 1];
+	size_t olen = 0;
+	int ret;
 
-    if ((ret = mbedtls_ecp_point_write_binary(grp, pt,
-                  MBEDTLS_ECP_PF_UNCOMPRESSED, &olen, buf, sizeof(buf))) != 0) {
-        return ret;
-    }
-
-    // Ensure the buffer contains expected format
-    if (olen != 1 + 2 * coord_len || buf[0] != 0x04) {
-        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
-    }
-
-    if ((ret = mbedtls_mpi_read_binary(X, buf + 1, coord_len)) != 0 ||
-        (ret = mbedtls_mpi_read_binary(Y, buf + 1 + coord_len, coord_len)) != 0) {
-        return ret;
-    }
-
-    // If Z is requested, set it to 1 (normal form)
-    if (Z != NULL)
-        mbedtls_mpi_lset(Z, 1);
-
-    return 0;
-}
-
-static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* heading, int format)
-{
-	int ret = 0;
-	size_t n;
-	char s[MBEDTLS_MPI_RW_BUFFER_SIZE];
-	char t[MBEDTLS_MPI_RW_BUFFER_SIZE];
-	char* u = s;
-	int skip = 0;
-	memset(s, 0, sizeof(s));
-	memset(t, 0, sizeof(t));
-	
-	// Generate X Str
-	if((ret = mbedtls_mpi_write_string(X, 16, s, sizeof(s) - 2, &n)) != 0)
+	if((ret = mbedtls_ecp_point_write_binary(grp, pt, MBEDTLS_ECP_PF_UNCOMPRESSED, &olen, bin, sizeof(bin))) != 0)
 	{
 		return ret;
 	}
-	
-	// Generate Y Str
-	if((ret = mbedtls_mpi_write_string(Y, 16, t, sizeof(t) - 2, &n)) != 0)
+	for(size_t i = 0; i < olen; i++)
 	{
-		return ret;
+		snprintf(hex + 2 * i, 3, "%02x", bin[i]);
 	}
-	
-	mbedtls_printf("%s:\n\t",heading);
-	if(format == EC_PUB_FORMAT_UNCOMPRESSED)
-	{
-		// Need to prepend leading 0x04 byte
-		mbedtls_printf("%s:","04");
-		u = clu_strcat(2, s, t);
-	}
-	else
-	{
-		if(mbedtls_mpi_get_bit(Y, 0) == 0)
-		{
-			// Even, apply 0x02
-			mbedtls_printf("%s:","02");
-		}
-		else
-		{
-			// Odd, apply 0x03
-			mbedtls_printf("%s:","03");
-		}
-	}
-	skip = 2;
-
-	ret = print_hex_text(u, skip);
-	if(u != s)
-	{
-		free(u);
-	}
-	if(ret != 0)
-	{
-		return ret;
-	}
+	mbedtls_printf("pub:\n\t");
+	print_hex_text(hex, 0);
 	mbedtls_printf("\n");
-	
-	return ret;
+	return 0;
 }
 
 static int key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
@@ -320,11 +241,9 @@ int genpkey_write_key(mbedtls_pk_context *key, int textout, int format, const ch
 		else if(mbedtls_pk_get_type(key) == MBEDTLS_PK_ECKEY)
 		{
 			mbedtls_ecp_group grp;
-			mbedtls_mpi d, X, Y;
+			mbedtls_mpi d;
 			mbedtls_ecp_point Q;
 			mbedtls_mpi_init(&d);
-			mbedtls_mpi_init(&X);
-			mbedtls_mpi_init(&Y);
 			mbedtls_ecp_group_init(&grp);
 			mbedtls_ecp_point_init(&Q);
 			mbedtls_ecp_keypair* ecp = mbedtls_pk_ec(*key);
@@ -346,34 +265,27 @@ int genpkey_write_key(mbedtls_pk_context *key, int textout, int format, const ch
 			
 			mbedtls_mpi_free(&d);
 			
-			if((ret = mbedtls_ecp_point_get_coordinates(&grp, &Q, &X, &Y, NULL)) != 0)
-			{
-				return ret;
-			}
+			ret = print_ec_pub_text(&grp, &Q);
 			mbedtls_ecp_point_free(&Q);
-			
-			if((ret = print_mpi_ec_pub_hex_text(&X, &Y, "pub", EC_PUB_FORMAT_UNCOMPRESSED)) != 0)
+			mbedtls_ecp_group_free(&grp);
+			if(ret != 0)
 			{
-				mbedtls_mpi_free(&X);
-				mbedtls_mpi_free(&Y);
 				return ret;
 			}
 			mbedtls_printf("ASN1 OID: %s\n", curveinfo->name);
 			// RFC 4492 Appendix A
 			if(strcmp(curveinfo->name, "secp521r1") == 0)
 			{
-				mbedtls_printf("NIST CURVE: %s", "P-521");
+				mbedtls_printf("NIST CURVE: %s\n", "P-521");
 			}
 			else if(strcmp(curveinfo->name, "secp384r1") == 0)
 			{
-				mbedtls_printf("NIST CURVE: %s", "P-384");
+				mbedtls_printf("NIST CURVE: %s\n", "P-384");
 			}
 			else if(strcmp(curveinfo->name, "secp256r1") == 0)
 			{
-				mbedtls_printf("NIST CURVE: %s", "P-256");
+				mbedtls_printf("NIST CURVE: %s\n", "P-256");
 			}
-			mbedtls_mpi_free(&X);
-			mbedtls_mpi_free(&Y);
 		}
 	}
 
@@ -397,12 +309,32 @@ static void genpkey_usage(int requested)
 #if defined(MBEDTLS_ECP_C)
 	const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_list();
 	fprintf(f, " available ec_curve values:\n");
-	fprintf(f, "    %s (default)\n", curve_info->name);
-	while((++curve_info)->name != NULL)
+	for(; curve_info->name != NULL; curve_info++)
 	{
 		fprintf(f, "    %s\n", curve_info->name);
 	}
+	fprintf(f, "    (and openssl's prime256v1, P-256, P-384, P-521 and similar)\n");
 #endif /* MBEDTLS_ECP_C */
+}
+
+/* openssl's other names for the curves mbedtls knows */
+static const char* clu_curve_name(const char* name)
+{
+	static const char* const aliases[][2] = {
+		{ "prime192v1", "secp192r1" }, { "P-192", "secp192r1" },
+		{ "P-224", "secp224r1" },
+		{ "prime256v1", "secp256r1" }, { "P-256", "secp256r1" },
+		{ "P-384", "secp384r1" },
+		{ "P-521", "secp521r1" },
+	};
+	for(size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++)
+	{
+		if(strcasecmp(name, aliases[i][0]) == 0)
+		{
+			return aliases[i][1];
+		}
+	}
+	return name;
 }
 
 static int opt_algorithm(void* ctx, const char* name, const char* value)
@@ -410,11 +342,11 @@ static int opt_algorithm(void* ctx, const char* name, const char* value)
 	genpkey_opts* o = ctx;
 	(void)name;
 
-	if(strcmp(value, "rsa") == 0)
+	if(strcasecmp(value, "rsa") == 0)
 	{
 		o->algo = MBEDTLS_PK_RSA;
 	}
-	else if(strcmp(value, "ec") == 0)
+	else if(strcasecmp(value, "ec") == 0)
 	{
 		o->algo = MBEDTLS_PK_ECKEY;
 	}
@@ -451,9 +383,10 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 		}
 		o->rsa_keysize = (int)bits;
 	}
-	else if(klen == strlen("ec_paramgen_curve") && strncmp(value, "ec_paramgen_curve", klen) == 0)
+	else if((klen == strlen("ec_paramgen_curve") && strncmp(value, "ec_paramgen_curve", klen) == 0) ||
+		(klen == strlen("group") && strncmp(value, "group", klen) == 0))
 	{
-		const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_info_from_name(v);
+		const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_info_from_name(clu_curve_name(v));
 		if(curve_info == NULL)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unknown curve: %s\n", v);
@@ -469,7 +402,8 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 		}
 		else if(strcmp(v, "explicit") == 0)
 		{
-			o->ec_curve_paramenc = FORMAT_EXPLICIT;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: ec_param_enc:explicit is not supported (keys are written with a named curve)\n");
+			return -1;
 		}
 		else
 		{
@@ -603,6 +537,11 @@ int genpkey_main(int argc, char** argv, int argi)
 			goto exit;
 		case CLU_OPTS_ERROR:
 			goto exit;
+	}
+	if(o.algo == MBEDTLS_PK_ECKEY && o.ec_curve == 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: -algorithm ec needs a curve: -pkeyopt ec_paramgen_curve:<curve>\n");
+		goto exit;
 	}
 	algo = o.algo;
 	rsa_keysize = o.rsa_keysize;

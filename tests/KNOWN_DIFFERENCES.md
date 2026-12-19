@@ -18,8 +18,8 @@ place to record the next one found.
 ## Intentional gaps / design differences (not bugs — tests are written around these)
 
 - **No private-key passphrase/encryption support anywhere.** `genpkey -pass`
-  and cipher selection are explicitly marked `UNSUPPORTED` in the usage
-  text; `req`/`ca` have no equivalent either.
+  and cipher flags are rejected with an error (marked `UNSUPPORTED` in the
+  usage text); `req`/`ca` have no equivalent either.
 - **`ca -crl_hold`, `-crl_compromise` and `-crl_CA_compromise` are not
   supported** (`-crl_reason` is, `ca/23`).
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
@@ -61,15 +61,8 @@ place to record the next one found.
   config `default_md` is supplied, `req_main` exits to usage instead of
   defaulting. Every `req` test case in this suite passes an explicit digest
   flag for this reason.
-- **`genpkey -pkeyopt ec_paramgen_curve:` only accepts mbedtls's own curve
-  names** (e.g. `secp256r1`), not OpenSSL's common aliases for the same
-  curves (e.g. `prime256v1`). Run `mbedtls-clu genpkey -help` for the full
-  list of accepted names.
-- **`genpkey -pkeyopt ec_param_enc:` is parsed but has no effect.**
-  `ec_curve_paramenc` is read from the CLI and even printed at
-  `MBEDTLSCLU_DEBUG` level, but is never actually passed into the
-  key-writing path — `named_curve` and `explicit` produce identical output
-  (always named-curve form).
+- **`genpkey -pkeyopt ec_param_enc:explicit` is refused** (mbedtls writes
+  named curves only); OpenSSL can write explicit parameters.
 - **`crl` only supports a minimal, high-value subset of real `openssl crl`'s
   surface** — `-in`/`-out`/`-outform`/`-noout`, `-text`, `-issuer`,
   `-lastupdate`/`-nextupdate`, `-verify`/`-CAfile`. Deliberately out of
