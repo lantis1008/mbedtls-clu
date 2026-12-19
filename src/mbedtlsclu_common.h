@@ -52,6 +52,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
 
 #include <unistd.h>
 
@@ -75,9 +76,12 @@
 #define REQ_TYPE_UNSPEC			-1
 
 extern int log_level;
-#define mbedtlsclu_prio_printf(priority,format,args...) \
-	if(priority <= log_level) \
-		mbedtls_printf(format, ## args);
+/* Diagnostics go to stderr so they never mix with real output */
+#define mbedtlsclu_prio_printf(priority, format, ...) \
+	do { if((priority) <= log_level) fprintf(stderr, format, ##__VA_ARGS__); } while(0)
+
+/* Log "<what> failed: <mbedtls error text>" at ERR level */
+void clu_err(int ret, const char* what);
 
 typedef struct conf_req_csr_parameters {
 	char* default_bits;

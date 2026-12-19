@@ -148,7 +148,7 @@ usage:
         ret = mbedtls_x509_crt_parse_file(&crt, crtfile_in);
 
         if (ret < 0) {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG," failed\n  !  mbedtls_x509_crt_parse_file returned %d\n\n", ret);
+            clu_err(ret, "Reading the certificate");
             mbedtls_x509_crt_free(&crt);
             goto exit;
         }
@@ -164,7 +164,7 @@ usage:
 			ret = mbedtls_x509_crt_info((char *) buf, sizeof(buf) - 1, "      ",
 										&crt);
 			if (ret == -1) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG," failed\n  !  mbedtls_x509_crt_info returned %d\n\n", ret);
+				clu_err(ret, "Printing the certificate");
 				mbedtls_x509_crt_free(&crt);
 				goto exit;
 			}

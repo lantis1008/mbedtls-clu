@@ -20,6 +20,17 @@
 
 int log_level = MBEDTLSCLU_DFL_MSG_LEVEL;
 
+void clu_err(int ret, const char* what)
+{
+	char buf[256];
+#if defined(MBEDTLS_ERROR_C)
+	mbedtls_strerror(ret, buf, sizeof(buf));
+#else
+	snprintf(buf, sizeof(buf), "error");
+#endif
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s failed: %s (-0x%04x)\n", what, buf, (unsigned int)-ret);
+}
+
 int print_mpi_inthex_text(mbedtls_mpi* X, char* heading)
 {
 	int ret = 0;

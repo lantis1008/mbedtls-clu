@@ -9,7 +9,7 @@ assert_exit_zero "$LAST_EXIT" "generating the input params should exit 0"
 
 run_clu dhparam -in orig.pem -out overridden.pem 256
 assert_exit_zero "$LAST_EXIT" "dhparam -in ... <numbits> should exit 0"
-assert_contains "$LAST_STDOUT" "ignored" "an explicit numbits argument should warn that -in is being ignored"
+assert_contains "$LAST_STDERR" "ignored" "an explicit numbits argument should warn that -in is being ignored"
 
 assert_files_differ orig.pem overridden.pem "an explicit numbits argument should override -in and generate fresh params"
 

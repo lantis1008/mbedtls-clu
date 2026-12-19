@@ -44,11 +44,9 @@
 
 int main(int argc, char** argv)
 {
-	int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
 	int i;
     char *p;
-	char buf[1024];
 	
 	int launchCA = 0;
 	int launchDHParam = 0;
@@ -169,14 +167,6 @@ usage:
     //exit_code = MBEDTLS_EXIT_SUCCESS;
 
 exit:
-    if (exit_code != MBEDTLS_EXIT_SUCCESS) {
-#ifdef MBEDTLS_ERROR_C
-        mbedtls_strerror(ret, buf, sizeof(buf));
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," - %s\n", buf);
-#else
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"\n");
-#endif
-    }
-	
+	// Each utility reports its own errors
 	mbedtls_exit(exit_code);
 }

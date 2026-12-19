@@ -363,10 +363,12 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
 	}
 
     if ((f = fopen(output_file, "wb")) == NULL) {
+        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", output_file, strerror(errno));
         return -1;
     }
 
     if (fwrite(c, 1, len, f) != len) {
+        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not write %s: %s\n", output_file, strerror(errno));
         fclose(f);
         return -1;
     }
@@ -686,7 +688,9 @@ usage:
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing key to file...");
 
     if ((ret = write_private_key(&key, text, output_format, outfile)) != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n");
+        if (ret != -1) {
+            clu_err(ret, "Writing the private key");
+        }
         goto exit;
     }
 
