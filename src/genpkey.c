@@ -89,9 +89,6 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 #define USAGE_EC_PKEYOPT ""
 #endif /* MBEDTLS_ECP_C */
 
-#define FORMAT_PEM              0
-#define FORMAT_DER              1
-
 #define FORMAT_NAMED_CURVE 0
 #define FORMAT_EXPLICIT 1
 
@@ -375,26 +372,121 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
     return (ret == 0 ? 0 : -1);
 }
 
+typedef struct genpkey_opts {
+	int algo;
+	int rsa_keysize;
+	int ec_curve;
+	int ec_curve_paramenc;
+} genpkey_opts;
+
+static void genpkey_usage(int requested)
+{
+	FILE* f = (requested ? stdout : stderr);
+
+	fputs(USAGE, f);
+#if defined(MBEDTLS_ECP_C)
+	const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_list();
+	fprintf(f, " available ec_curve values:\n");
+	fprintf(f, "    %s (default)\n", curve_info->name);
+	while((++curve_info)->name != NULL)
+	{
+		fprintf(f, "    %s\n", curve_info->name);
+	}
+#endif /* MBEDTLS_ECP_C */
+}
+
+static int opt_algorithm(void* ctx, const char* name, const char* value)
+{
+	genpkey_opts* o = ctx;
+	(void)name;
+
+	if(strcmp(value, "rsa") == 0)
+	{
+		o->algo = MBEDTLS_PK_RSA;
+	}
+	else if(strcmp(value, "ec") == 0)
+	{
+		o->algo = MBEDTLS_PK_ECKEY;
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unsupported algorithm: %s\n", value);
+		return -1;
+	}
+	return 0;
+}
+
+static int opt_pkeyopt(void* ctx, const char* name, const char* value)
+{
+	genpkey_opts* o = ctx;
+	const char* v = strchr(value, ':');
+	size_t klen;
+	(void)name;
+
+	if(v == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: -pkeyopt expects opt:value, got %s\n", value);
+		return -1;
+	}
+	klen = (size_t)(v++ - value);
+
+	if(klen == strlen("rsa_keygen_bits") && strncmp(value, "rsa_keygen_bits", klen) == 0)
+	{
+		char* endp;
+		long bits = strtol(v, &endp, 10);
+		if(*endp != '\0' || bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Invalid RSA key size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, v);
+			return -1;
+		}
+		o->rsa_keysize = (int)bits;
+	}
+	else if(klen == strlen("ec_paramgen_curve") && strncmp(value, "ec_paramgen_curve", klen) == 0)
+	{
+		const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_info_from_name(v);
+		if(curve_info == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unknown curve: %s\n", v);
+			return -1;
+		}
+		o->ec_curve = curve_info->grp_id;
+	}
+	else if(klen == strlen("ec_param_enc") && strncmp(value, "ec_param_enc", klen) == 0)
+	{
+		if(strcmp(v, "named_curve") == 0)
+		{
+			o->ec_curve_paramenc = FORMAT_NAMED_CURVE;
+		}
+		else if(strcmp(v, "explicit") == 0)
+		{
+			o->ec_curve_paramenc = FORMAT_EXPLICIT;
+		}
+		else
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Invalid ec_param_enc: %s\n", v);
+			return -1;
+		}
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unknown -pkeyopt: %s\n", value);
+		return -1;
+	}
+	return 0;
+}
+
 int genpkey_main(int argc, char** argv, int argi)
 {
 	int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
 	mbedtls_pk_context key;
 	char buf[1024];
-	int i;
-	char *p, *q;
     clu_rng rng;
     const char* pers = "genpkey";
-#if defined(MBEDTLS_ECP_C)
-    const mbedtls_ecp_curve_info *curve_info;
-#endif
 	int text = 0;
-	char* outfile = NULL;
+	const char* outfile = NULL;
 	int output_format = DFL_FORMAT;
-	int algo = DFL_TYPE;
-	int rsa_keysize = DFL_RSA_KEYSIZE;
-	int ec_curve = 0;
-	int ec_curve_paramenc = DFL_EC_PARAMENC;
+	int algo, rsa_keysize, ec_curve, ec_curve_paramenc;
 	int use_dev_random = DFL_USE_DEV_RANDOM;
 	
     mbedtls_pk_init(&key);
@@ -402,137 +494,36 @@ int genpkey_main(int argc, char** argv, int argi)
     memset(buf, 0, sizeof(buf));
 	
 	
-	if(argc < 2)
+	genpkey_opts o = { DFL_TYPE, DFL_RSA_KEYSIZE, 0, DFL_EC_PARAMENC };
+	const clu_opt opts[] = {
+		{ "-algorithm",    CLU_OPT_FN_ARG, &o,              0, opt_algorithm },
+		{ "-pkeyopt",      CLU_OPT_FN_ARG, &o,              0, opt_pkeyopt },
+		{ "-out",          CLU_OPT_STR,    &outfile,        0, NULL },
+		{ "-outform",      CLU_OPT_FORMAT, &output_format,  0, NULL },
+		{ "-text",         CLU_OPT_FLAG,   &text,           1, NULL },
+		{ "-usedevrandom", CLU_OPT_FLAG,   &use_dev_random, 1, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "genpkey", opts, NULL, NULL, NULL, 0, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
-#if defined(MBEDTLS_ECP_C)
-        mbedtls_printf(" available ec_curve values:\n");
-        curve_info = mbedtls_ecp_curve_list();
-        mbedtls_printf("    %s (default)\n", curve_info->name);
-        while ((++curve_info)->name != NULL) {
-            mbedtls_printf("    %s\n", curve_info->name);
-        }
-#endif /* MBEDTLS_ECP_C */
-		goto exit;
-	}
-	
-	for(i = argi; i < argc; i++)
-	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
-		{
+		case CLU_OPTS_HELP:
+			genpkey_usage(1);
 			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-algorithm") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the algo. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"rsa") == 0)
-			{
-				algo = MBEDTLS_PK_RSA;
-			}
-			else if(strcmp(p,"ec") == 0)
-			{
-				algo = MBEDTLS_PK_ECKEY;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-pkeyopt") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the keyopt value. Advance i
-			i += 1;
-			p = argv[i];
-			if((q = strchr(p, ':')) == NULL)
-			{
-				goto usage;
-			}
-			*q++ = '\0';
-			
-			if(strcmp(p,"rsa_keygen_bits") == 0)
-			{
-				rsa_keysize = atoi(q);
-				if(rsa_keysize < 1024 || rsa_keysize > MBEDTLS_MPI_MAX_BITS)
-				{
-					goto usage;
-				}
-			}
-			else if(strcmp(p,"ec_paramgen_curve") == 0)
-			{
-				if ((curve_info = mbedtls_ecp_curve_info_from_name(q)) == NULL)
-				{
-					goto usage;
-				}
-				ec_curve = curve_info->grp_id;
-			}
-			else if(strcmp(p,"ec_param_enc") == 0)
-			{
-				if(strcmp(q,"named_curve") == 0)
-				{
-					ec_curve_paramenc = FORMAT_NAMED_CURVE;
-				}
-				else if(strcmp(q,"explicit") == 0)
-				{
-					ec_curve_paramenc = FORMAT_EXPLICIT;
-				}
-				else
-				{
-					goto usage;
-				}
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-text") == 0 )
-		{
-			text = 1;
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the filepath. Advance i
-			i += 1;
-			outfile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the output format. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"PEM") == 0)
-			{
-				output_format = FORMAT_PEM;
-			}
-			else if(strcmp(p,"DER") == 0)
-			{
-				output_format = FORMAT_DER;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-usedevrandom") == 0)
-		{
-			use_dev_random = 1;
-		}
-		else
-		{
-			goto usage;
-		}
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
 	}
-	
 	if(outfile == NULL)
 	{
-		goto usage;
+		genpkey_usage(0);
+		goto exit;
 	}
+	algo = o.algo;
+	rsa_keysize = o.rsa_keysize;
+	ec_curve = o.ec_curve;
+	ec_curve_paramenc = o.ec_curve_paramenc;
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"out: %s\n", outfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"outform: %s\n", (output_format == FORMAT_PEM ? "PEM" : "DER"));
