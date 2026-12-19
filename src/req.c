@@ -190,7 +190,6 @@ int req_main(int argc, char** argv, int argi)
     int exit_code = MBEDTLS_EXIT_FAILURE;
     mbedtls_pk_context key;
     char buf[1024];
-    int i;
     char *p, *q;
     mbedtls_x509write_csr req;
     clu_rng rng;
@@ -198,28 +197,29 @@ int req_main(int argc, char** argv, int argi)
 
 	int reqtype = REQ_TYPE_CSR;
 	int text = 0;
-	char* outfile = NULL;
+	const char* outfile = NULL;
 	int output_format = FORMAT_PEM;
 	
 	const char* conffile = NULL;
-	char* conffilein = NULL;
+	const char* conffilein = NULL;
 	
 	char* subject_name = NULL;
-	char* key_filein = NULL;
-	char* key_passin = NULL;
+	const char* key_filein = NULL;
+	const char* key_passin = NULL;
 	mbedtls_md_type_t md_alg;
 	const char* md_alg_name = NULL;
-	char* md_alg_in = NULL;
-	char* daysin = NULL;
-	char* serialin = NULL;
+	const char* md_alg_in = NULL;
+	const char* daysin = NULL;
+	const char* serialin = NULL;
 	
 	int newkey = 0;
 	char* newkey_optsin = NULL;
-	char* newkey_outfile = NULL;
+	const char* newkey_outfile = NULL;
 	char* rsa_keysize = NULL;
 	
 	int newreq = 0;
-	char* csr_infile = NULL;
+	int x509v1 = 0;
+	const char* csr_infile = NULL;
 	int noout = 0;
 	
 	int version = DFL_VERSION;
@@ -236,206 +236,84 @@ int req_main(int argc, char** argv, int argi)
     memset(buf, 0, sizeof(buf));
 	
 	
-	if(argc < 2)
+	// Accepted for openssl compatibility: -batch and no key encryption are
+	// already the behaviour, and -utf8 is not supported
+	int ignored = 0;
+	const char* subj_in = NULL;
+	const clu_opt opts[] = {
+		{ "-batch",      CLU_OPT_FLAG,   &ignored,        1, NULL },
+		{ "-utf8",       CLU_OPT_FLAG,   &ignored,        1, NULL },
+		{ "-nodes",      CLU_OPT_FLAG,   &ignored,        1, NULL },
+		{ "-noenc",      CLU_OPT_FLAG,   &ignored,        1, NULL },
+		{ "-new",        CLU_OPT_FLAG,   &newreq,         1, NULL },
+		{ "-in",         CLU_OPT_STR,    &csr_infile,     0, NULL },
+		{ "-x509",       CLU_OPT_FLAG,   &reqtype,        REQ_TYPE_CRT, NULL },
+		{ "-x509v1",     CLU_OPT_FLAG,   &x509v1,         1, NULL },
+		{ "-days",       CLU_OPT_STR,    &daysin,         0, NULL },
+		{ "-set_serial", CLU_OPT_STR,    &serialin,       0, NULL },
+		{ "-config",     CLU_OPT_STR,    &conffilein,     0, NULL },
+		{ "-subj",       CLU_OPT_STR,    &subj_in,        0, NULL },
+		{ "-key",        CLU_OPT_STR,    &key_filein,     0, NULL },
+		{ "-newkey",     CLU_OPT_STR,    &newkey_optsin,  0, NULL },
+		{ "-keyout",     CLU_OPT_STR,    &newkey_outfile, 0, NULL },
+		{ "-passin",     CLU_OPT_STR,    &key_passin,     0, NULL },
+		{ "-text",       CLU_OPT_FLAG,   &text,           1, NULL },
+		{ "-out",        CLU_OPT_STR,    &outfile,        0, NULL },
+		{ "-outform",    CLU_OPT_FORMAT, &output_format,  0, NULL },
+		{ "-noout",      CLU_OPT_FLAG,   &noout,          1, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "req", opts, clu_opt_digest, &md_alg_in, NULL, 0, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
+			exit_code = MBEDTLS_EXIT_SUCCESS;
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
+	}
+	(void)ignored;
+	if(x509v1)
+	{
+		// Ignored, and V3 used, if any extensions are added
+		version = MBEDTLS_X509_CRT_VERSION_1;
+		reqtype = REQ_TYPE_CRT;
+	}
+	newkey = (newkey_optsin != NULL);
+	if(newreq && csr_infile != NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -new and -in cannot be used together\n");
 		goto exit;
 	}
-	
-	for(i = argi; i < argc; i++)
+	if(newkey && key_filein != NULL)
 	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -key and -newkey cannot be used together\n");
+		goto exit;
+	}
+	if(subj_in != NULL)
+	{
+		if(subj_in[0] == '/')
 		{
-			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-batch") == 0 || strcmp(p,"-utf8") == 0 || strcmp(p,"-nodes") == 0 || strcmp(p,"-noenc") == 0)
-		{
-			// These parameters are silently ignored. They are included for compatibility with the openssl equivalent utility
-			// -new is implied as we don't support taking an existing request and signing it
-			// We don't support interactive mode so -batch is the default
-			// We don't support -utf8
-			// We don't support password encrypting so nodes/noenc are implied
-		}
-		else if(strcmp(p,"-new") == 0)
-		{
-			// Can't request a new file and input a file at the same time
-			if(csr_infile != NULL)
+			// OpenSSL-style "/type=value/type=value" syntax
+			subject_name = convert_openssl_subj_to_mbedtls_subj(subj_in);
+			if(subject_name == NULL)
 			{
-				goto usage;
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -subj value: %s\n", subj_in);
+				goto exit;
 			}
-			newreq = 1;
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			// Can't request a new file and input a file at the same time
-			if(newreq)
-			{
-				goto usage;
-			}
-			// argv[i+1] should be the CSR file. Advance i
-			i += 1;
-			p = argv[i];
-			csr_infile = xstrdup(p);
-		}
-		else if(strcmp(p,"-x509") == 0)
-		{
-			// We are doing a Cert not a Cert Req
-			reqtype = REQ_TYPE_CRT;
-		}
-		else if(strcmp(p,"-x509v1") == 0)
-		{
-			// Output a Version 1 certificate
-			// If any extensions are added, this setting is ignored and V3 is used
-			version = MBEDTLS_X509_CRT_VERSION_1;
-			// Imply -x509
-			reqtype = REQ_TYPE_CRT;
-		}
-		else if(strcmp(p,"-days") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the number of days. Advance i
-			i += 1;
-			p = argv[i];
-			daysin = xstrdup(p);
-		}
-		else if(strcmp(p,"-set_serial") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the serial number. Advance i
-			i += 1;
-			p = argv[i];
-			serialin = xstrdup(p);
-		}
-		else if(strcmp(p,"-config") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the config path. Advance i
-			i += 1;
-			p = argv[i];
-			conffilein = xstrdup(p);
-		}
-		else if(strcmp(p,"-subj") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the subject value. Advance i
-			i += 1;
-			p = argv[i];
-			if(p[0] == '/')
-			{
-				// OpenSSL-style "/type=value/type=value" syntax
-				subject_name = convert_openssl_subj_to_mbedtls_subj(p);
-				if(subject_name == NULL)
-				{
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Invalid -subj value: %s\n", p);
-					goto usage;
-				}
-			}
-			else
-			{
-				// mbedtls-native "type=value,type=value" syntax
-				subject_name = xstrdup(p);
-			}
-		}
-		else if(strcmp(p,"-key") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the key file. Advance i
-			i += 1;
-			p = argv[i];
-			key_filein = xstrdup(p);
-			if(newkey)
-			{
-				// Can't supply a key and ask for a new one
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-newkey") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the keyopts (similar options to pkeyopt). Advance i
-			i += 1;
-			p = argv[i];
-			newkey_optsin = xstrdup(p);
-			newkey = 1;
-			if(key_filein != NULL)
-			{
-				// Can't supply a key and ask for a new one
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-keyout") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the outfile. Advance i
-			i += 1;
-			p = argv[i];
-			newkey_outfile = xstrdup(p);
-		}
-		else if(strcmp(p,"-passin") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the key password. Advance i
-			i += 1;
-			p = argv[i];
-			key_passin = xstrdup(p);
-		}
-		else if(strcmp(p,"-text") == 0 )
-		{
-			text = 1;
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the filepath. Advance i
-			i += 1;
-			outfile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the output format. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"PEM") == 0)
-			{
-				output_format = FORMAT_PEM;
-			}
-			else if(strcmp(p,"DER") == 0)
-			{
-				output_format = FORMAT_DER;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-noout") == 0)
-		{
-			noout = 1;
 		}
 		else
 		{
-			// Check if this is a md algorithm
-			// Advance past the "-" and give it a go
-			if(md_alg_in == NULL)
-			{
-				char* md = xstrdup(p+1);
-				const mbedtls_md_info_t* md_info;
-				// Compatibility with openssl-util lowercase digests
-				clu_str_upper(md);
-				
-				md_info = mbedtls_md_info_from_string(md);
-				if (md_info == NULL) {
-					mbedtls_printf("Invalid digest provided: %s\n", p);
-					goto usage;
-				}
-				md_alg_in = xstrdup(p+1);
-			}
-			else
-			{
-				// unknown param
-				goto usage;
-			}
+			// mbedtls-native "type=value,type=value" syntax
+			subject_name = xstrdup(subj_in);
 		}
 	}
-	
 	if(outfile == NULL && csr_infile == NULL)
 	{
-		goto usage;
+		clu_usage(USAGE, 0);
+		goto exit;
 	}
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: out: %s\n", outfile);
@@ -478,11 +356,13 @@ usage:
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: ns_cert_type %s\n", req_params.ns_cert_type);
 	
 	// Set the keyfile
-	if(key_filein == NULL && req_params.default_keyfile == NULL)
+	// -newkey supplies the key later
+	if(key_filein == NULL && !newkey && req_params.default_keyfile == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No key: use -key, or set default_keyfile in the config\n");
+		goto exit;
 	}
-	else if(key_filein == NULL && req_params.default_keyfile != NULL)
+	else if(key_filein == NULL && !newkey && req_params.default_keyfile != NULL)
 	{
 		// Config file had a value, use it
 		key_filein = req_params.default_keyfile;
@@ -491,7 +371,8 @@ usage:
 	// Set the md
 	if(md_alg_in == NULL && req_params.default_md == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No digest: use e.g. -sha256, or set default_md in the config\n");
+		goto exit;
 	}
 	else if(md_alg_in == NULL && req_params.default_md != NULL)
 	{
@@ -507,22 +388,20 @@ usage:
 		clu_str_upper(md);
 		
 		md_info = mbedtls_md_info_from_string(md);
+		free(md);
 		if (md_info == NULL) {
-			mbedtls_printf("Invalid digest provided: %s\n", md_alg_in);
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid digest: %s\n", md_alg_in);
+			goto exit;
 		}
 		md_alg = mbedtls_md_get_type(md_info);
 		md_alg_name = mbedtls_md_get_name(md_info);
-	}
-	else
-	{
-		goto usage;
 	}
 	
 	// Set subject_name
 	if(subject_name == NULL && req_params.default_commonname == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No subject: use -subj, or set commonName_default in the config\n");
+		goto exit;
 	}
 	else if(subject_name == NULL && req_params.default_commonname != NULL)
 	{
@@ -603,22 +482,24 @@ usage:
 	{
 		if(noout)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Can't ask for a new key AND noout\n");
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey and -noout cannot be used together\n");
+			goto exit;
 		}
 		char* algorithm = NULL;
 		
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"New Key Generation requested\n");
 		
-		if(newkey_optsin == NULL || newkey_outfile == NULL)
+		if(newkey_outfile == NULL)
 		{
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey needs -keyout\n");
+			goto exit;
 		}
 		
 		p = newkey_optsin;
 		if((q = strchr(p, ':')) == NULL)
 		{
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey expects rsa:bits, got %s\n", newkey_optsin);
+			goto exit;
 		}
 		*q++ = '\0';
 		
@@ -630,14 +511,16 @@ usage:
 			tmpkeysize = atoi(q);
 			if(tmpkeysize < 1024 || tmpkeysize > MBEDTLS_MPI_MAX_BITS)
 			{
-				goto usage;
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, q);
+				goto exit;
 			}
 			rsa_keysize = xstrdup(q);
 		}
 		else
 		{
 			//ec:paramfile we will support later (probably)
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey algorithm: %s (only rsa:bits)\n", p);
+			goto exit;
 		}
 		
 		char** genpkey_args = (char**)xmalloc(7*sizeof(char*));
@@ -649,10 +532,19 @@ usage:
 		genpkey_args[5] = xstrdup("-out");
 		genpkey_args[6] = xstrdup(newkey_outfile);
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling genpkey internally\n");
-		genpkey_main(7,genpkey_args,1);
+		ret = genpkey_main(7,genpkey_args,1);
 		
 		free(algorithm);
 		free(rsa_keysize);
+		for(int k = 0; k < 7; k++)
+		{
+			free(genpkey_args[k]);
+		}
+		free(genpkey_args);
+		if(ret != 0)
+		{
+			goto exit;
+		}
 		
 		key_filein = newkey_outfile;
 	}
@@ -742,7 +634,7 @@ usage:
 #endif
 		mbedtls_x509write_cert crt;
 		mbedtls_mpi serial;
-		char* serialval = NULL;
+		const char* serialval = NULL;
 		int days = 0;
 		char time_notbefore[256];
 		char time_notafter[256];
@@ -897,8 +789,8 @@ usage:
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"days: %d\n",days);
 		if(days <= 0)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Days cannot be <= 0\n");
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -days must be greater than 0\n");
+			goto exit;
 		}
 		else
 		{

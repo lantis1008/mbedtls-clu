@@ -263,6 +263,9 @@ typedef struct clu_opts {
 /* Parse argv[argi..]. Errors are logged OpenSSL-style before returning CLU_OPTS_ERROR */
 int clu_parse_opts(int argc, char** argv, int argi, clu_opts* parser);
 
+/* clu_opts.unknown handler taking digest flags such as -sha256; ctx is a const char** set to "sha256" */
+int clu_opt_digest(void* ctx, const char* name, const char* value);
+
 /* Print usage text: stdout when asked for (-help), stderr after an error */
 void clu_usage(const char* usage, int requested);
 #endif

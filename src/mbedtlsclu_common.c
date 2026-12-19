@@ -892,3 +892,21 @@ void clu_usage(const char* usage, int requested)
 {
 	fputs(usage, requested ? stdout : stderr);
 }
+
+int clu_opt_digest(void* ctx, const char* name, const char* value)
+{
+	char* md = xstrdup(name + 1);
+	const mbedtls_md_info_t* md_info;
+	(void)value;
+
+	// openssl accepts lower-case digest names
+	clu_str_upper(md);
+	md_info = mbedtls_md_info_from_string(md);
+	free(md);
+	if(md_info == NULL)
+	{
+		return -1;
+	}
+	*(const char**)ctx = name + 1;
+	return 0;
+}
