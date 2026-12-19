@@ -970,7 +970,7 @@ int ca_main(int argc, char** argv, int argi)
 			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"subject_name: %s\n",subject_name);
 			// Try to suck this into the right datatype
 			mbedtls_asn1_named_data* subject_name_temp = NULL;
-			if((ret = mbedtls_x509_string_to_names(&subject_name_temp,subject_name)) != 0)
+			if((ret = clu_x509_string_to_names(&subject_name_temp,subject_name)) != 0)
 			{
 				// This should never happen... but let's be careful
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  crt.subject could not be parsed as valid\n");
@@ -993,7 +993,7 @@ int ca_main(int argc, char** argv, int argi)
 				
 				// Try to suck this into the right datatype
 				mbedtls_asn1_named_data* dntmp = NULL;
-				if((ret = mbedtls_x509_string_to_names(&dntmp,replaced)) != 0)
+				if((ret = clu_x509_string_to_names(&dntmp,replaced)) != 0)
 				{
 					// This should never happen... but let's be careful
 					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  subject_name could not be parsed as valid\n");

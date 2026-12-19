@@ -584,7 +584,7 @@ int req_main(int argc, char** argv, int argi)
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Checking subject name...");
     fflush(stdout);
 
-    if ((ret = mbedtls_x509write_csr_set_subject_name(&req, subject_name)) != 0) {
+    if ((ret = clu_x509write_csr_set_subject_name(&req, subject_name)) != 0) {
         mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_csr_set_subject_name returned %d", ret);
         goto exit;
     }
@@ -672,8 +672,8 @@ int req_main(int argc, char** argv, int argi)
 		// Self-signed: the request's subject and key are the issuer's too
 		mbedtls_x509write_crt_set_subject_key(&crt, &key);
 		mbedtls_x509write_crt_set_issuer_key(&crt, &key);
-		if ((ret = mbedtls_x509write_crt_set_subject_name(&crt, subject_name)) != 0 ||
-			(ret = mbedtls_x509write_crt_set_issuer_name(&crt, subject_name)) != 0) {
+		if ((ret = clu_x509write_crt_set_subject_name(&crt, subject_name)) != 0 ||
+			(ret = clu_x509write_crt_set_issuer_name(&crt, subject_name)) != 0) {
 			clu_err(ret, "Setting the certificate names");
 			goto exit;
 		}

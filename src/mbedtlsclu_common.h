@@ -28,6 +28,7 @@
 #include "mbedtls/bignum.h"
 #include "mbedtls/x509.h"
 #include "mbedtls/x509_crt.h"
+#include "mbedtls/x509_csr.h"
 #include "mbedtls/error.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
@@ -135,6 +136,16 @@ int clu_x509_copy_name(mbedtls_asn1_named_data** dst, const mbedtls_x509_name* s
 /* Copy names into a certificate writer (mbedtls 3.6 only offers string setters) */
 int clu_x509write_crt_copy_subject(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src);
 int clu_x509write_crt_copy_issuer(mbedtls_x509write_cert* crt, const mbedtls_x509_name* src);
+/*
+ * Parse a subject string ("C=GB,OU=One,OU=Two,CN=x") into a writer's name
+ * list, as mbedtls_x509_string_to_names but keeping repeated attributes.
+ * Replaces *head. Returns 0 or an mbedtls error.
+ */
+int clu_x509_string_to_names(mbedtls_asn1_named_data** head, const char* name);
+/* String setters that keep repeated attributes */
+int clu_x509write_csr_set_subject_name(mbedtls_x509write_csr* csr, const char* name);
+int clu_x509write_crt_set_subject_name(mbedtls_x509write_cert* crt, const char* name);
+int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* name);
 /* A name as a new mbedtls_x509_dn_gets string, of any length. NULL on error */
 char* clu_dn_string(const mbedtls_x509_name* dn);
 

@@ -78,8 +78,6 @@ void mbedtls_x509write_crl_set_version(mbedtls_x509write_crl *ctx,
 int mbedtls_x509write_crl_set_validity(mbedtls_x509write_crl *ctx,
                                        const char *this_update,
                                        const char *next_update);
-int mbedtls_x509write_crl_set_issuer_name(mbedtls_x509write_crl *ctx,
-                                          const char *issuer_name);
 void mbedtls_x509write_crl_set_issuer_key(mbedtls_x509write_crl *ctx,
                                           mbedtls_pk_context *key);
 void mbedtls_x509write_crl_set_md_alg(mbedtls_x509write_crl *ctx,

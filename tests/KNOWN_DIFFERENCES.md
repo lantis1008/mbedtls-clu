@@ -27,9 +27,6 @@ place to record the next one found.
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
 - **Multi-valued RDNs are split.** mbedtls can't write them, so `ca`
   writes `CN=a+serialNumber=42` from a CSR as two RDNs, with a warning.
-- **`req -subj` keeps only the last of a repeated attribute.**
-  `OU=One,OU=Two` becomes `OU=Two`: mbedtls's subject-string parser drops
-  repeats. Names copied by `ca` are not affected.
 - **Config `.include` is not supported.** The directive is warned about
   and skipped; the rest of the file is read as usual.
 - **`ca -extfile` is merged over the config's extensions.** OpenSSL takes

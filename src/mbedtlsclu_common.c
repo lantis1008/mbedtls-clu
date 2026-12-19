@@ -314,6 +314,80 @@ int clu_x509write_crt_copy_issuer(mbedtls_x509write_cert* crt, const mbedtls_x50
 	return clu_x509_copy_name(&crt->MBEDTLS_PRIVATE(issuer), src);
 }
 
+int clu_x509_string_to_names(mbedtls_asn1_named_data** head, const char* name)
+{
+	mbedtls_asn1_named_data* list = NULL;
+	const char* s = name;
+
+	/* Split as mbedtls does, then parse each attribute alone so none is merged */
+	while(*s != '\0')
+	{
+		const char* c = s;
+		int in_type = 1;
+		mbedtls_asn1_named_data* one = NULL;
+		char* piece;
+		int ret;
+
+		while(*c != '\0')
+		{
+			if(in_type && *c == '=')
+			{
+				in_type = 0;
+			}
+			else if(!in_type && *c == ',' && c[-1] != '\\')
+			{
+				break;
+			}
+			c++;
+		}
+		piece = xmalloc((size_t)(c - s) + 1);
+		memcpy(piece, s, (size_t)(c - s));
+		piece[c - s] = '\0';
+		ret = mbedtls_x509_string_to_names(&one, piece);
+		free(piece);
+		if(ret != 0)
+		{
+			mbedtls_asn1_free_named_data_list(&list);
+			return ret;
+		}
+		/* Writers emit the list head last, so prepend */
+		one->next = list;
+		list = one;
+
+		if(*c == ',')
+		{
+			c++;
+			while(*c == ' ')
+			{
+				c++;
+			}
+		}
+		s = c;
+	}
+	if(list == NULL)
+	{
+		return MBEDTLS_ERR_X509_INVALID_NAME;
+	}
+	mbedtls_asn1_free_named_data_list(head);
+	*head = list;
+	return 0;
+}
+
+int clu_x509write_csr_set_subject_name(mbedtls_x509write_csr* csr, const char* name)
+{
+	return clu_x509_string_to_names(&csr->MBEDTLS_PRIVATE(subject), name);
+}
+
+int clu_x509write_crt_set_subject_name(mbedtls_x509write_cert* crt, const char* name)
+{
+	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(subject), name);
+}
+
+int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* name)
+{
+	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(issuer), name);
+}
+
 char* clu_dn_string(const mbedtls_x509_name* dn)
 {
 	for(size_t size = 256; size <= 65536; size *= 2)

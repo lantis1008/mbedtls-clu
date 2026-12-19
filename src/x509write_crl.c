@@ -66,12 +66,6 @@ int mbedtls_x509write_crl_set_validity(mbedtls_x509write_crl *ctx,
     return 0;
 }
 
-int mbedtls_x509write_crl_set_issuer_name(mbedtls_x509write_crl *ctx,
-                                          const char *issuer_name)
-{
-    return mbedtls_x509_string_to_names(&ctx->issuer, issuer_name);
-}
-
 void mbedtls_x509write_crl_set_issuer_key(mbedtls_x509write_crl *ctx,
                                           mbedtls_pk_context *key)
 {
@@ -89,7 +83,7 @@ int mbedtls_x509write_crl_set_extension(mbedtls_x509write_crl *ctx,
                                         int critical,
                                         const unsigned char *val, size_t val_len)
 {
-    return mbedtls_x509_set_extension(&ctx->extensions, oid, oid_len,
+    return clu_x509_set_extension(&ctx->extensions, oid, oid_len,
                                       critical, val, val_len);
 }
 
@@ -310,7 +304,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
      */
     if (ctx->version == MBEDTLS_X509_CRL_VERSION_2) {
         MBEDTLS_ASN1_CHK_ADD(len,
-                             mbedtls_x509_write_extensions(&c,
+                             clu_x509_write_extensions(&c,
                                                            buf, ctx->extensions));
 
         MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
@@ -357,7 +351,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
     /*
      *  Issuer  ::=  Name
      */
-    MBEDTLS_ASN1_CHK_ADD(len, mbedtls_x509_write_names(&c, buf,
+    MBEDTLS_ASN1_CHK_ADD(len, clu_x509_write_names(&c, buf,
                                                        ctx->issuer));
 
     /*
@@ -432,7 +426,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
      * making sure that it doesn't underflow
      * into the CRL buffer. */
     c2 = buf + size;
-    MBEDTLS_ASN1_CHK_ADD(sig_and_oid_len, mbedtls_x509_write_sig(&c2, c,
+    MBEDTLS_ASN1_CHK_ADD(sig_and_oid_len, clu_x509_write_sig(&c2, c,
                                                                  sig_oid, sig_oid_len,
                                                                  sig, sig_len, pk_alg));
 
