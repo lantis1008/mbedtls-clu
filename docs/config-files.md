@@ -75,10 +75,26 @@ extendedKeyUsage          = serverAuth
 nsCertType                 = server
 ```
 
-Values are passed straight to the same extension-writing logic used by
-`ca`. Note the `req`-specific gap: `extendedKeyUsage` here is parsed but
-never actually applied to the certificate (see req.md) — `ca` applies the
-equivalent tag correctly when signing.
+`req` and `ca` share the same extension builder, with openssl's syntax:
+
+- Each value is a comma-separated list. A leading `critical` marks the
+  extension critical; otherwise it isn't (key identifiers never are).
+- `basicConstraints`: `CA:TRUE|FALSE` (also `yes`/`no`), `pathlen:N`.
+- `subjectKeyIdentifier`: `hash` or `none`.
+- `authorityKeyIdentifier`: `keyid`, `issuer` (with optional `:always`) or
+  `none`. Only the key id is written, even for `issuer`.
+- `keyUsage`: `digitalSignature`, `nonRepudiation`, `keyEncipherment`,
+  `dataEncipherment`, `keyAgreement`, `keyCertSign`, `cRLSign`,
+  `encipherOnly`, `decipherOnly`.
+- `extendedKeyUsage`: `serverAuth`, `clientAuth`, `codeSigning`,
+  `emailProtection`, `timeStamping`, `OCSPSigning`, `anyExtendedKeyUsage`,
+  or a dotted OID such as `1.3.6.1.4.1.311.20.2.2`.
+- `nsCertType`: `client`, `server`, `email`, `objsign`, `reserved`,
+  `sslCA`, `emailCA`, `objCA`.
+
+Names match case-insensitively. An unknown value is an error, as in
+OpenSSL. Unlike OpenSSL 3, no subjectKeyIdentifier or
+authorityKeyIdentifier is added unless listed.
 
 ## `[ca]` / `[<default_ca>]` sections — read by `ca`
 

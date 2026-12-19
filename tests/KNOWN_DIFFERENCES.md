@@ -122,13 +122,13 @@ place to record the next one found.
   nothing is written. There is no "convert an existing CSR into a
   self-signed certificate" workflow in `req` — use `ca` to turn a CSR into
   a certificate instead (see `tests/cases/ca/`).
-- **`req -x509`'s config-driven `extendedKeyUsage` is parsed but never
-  applied.** `req.c` reads the `extendedKeyUsage` key into
-  `ext_extended_key_usage` and checks it against `NULL` (to
-  decide whether to enter the extension-writing block at all), but never
-  actually calls anything to write it into the certificate. `ca.c` **does**
-  apply `extendedKeyUsage` correctly when signing — this gap is isolated to
-  `req.c`'s self-signed-cert path.
+- **No default subjectKeyIdentifier/authorityKeyIdentifier.** OpenSSL 3
+  adds both when the extension section doesn't mention them; mbedtls-clu
+  writes only the extensions listed. The comparison tests (`ca/16`,
+  `req/21`) list them explicitly.
+- **`authorityKeyIdentifier = issuer` writes the key id only.** OpenSSL
+  also adds the issuer name and serial; mbedtls has no API for them.
+  Key identifiers are always non-critical.
 - **`mbedtls-clu rand -hex` output differs cosmetically from OpenSSL's:**
   uppercase hex (OpenSSL: lowercase) and a trailing CRLF instead of LF. The
   CRLF is inherited unmodified from mbedtls's own

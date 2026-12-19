@@ -132,9 +132,6 @@ Full details and rationale in
   are silently ignored when `-in` is used (still exits 0). There is no
   "convert an existing CSR to a self-signed cert" workflow in `req` — use
   `ca` to turn a CSR into a certificate instead.
-- **`-x509`'s config-driven `extendedKeyUsage` is parsed but never
-  applied** to the certificate. `ca` applies the equivalent tag correctly
-  when signing — this gap is isolated to `req`'s self-signed-cert path.
 - **`-subj` slash-syntax**: a malformed segment (e.g. empty `//`, or a
   segment with no `type=`) is rejected outright rather than silently
   dropped-with-a-warning the way real OpenSSL handles it; and multi-backslash

@@ -15,8 +15,8 @@ same_exts() {
     assert_exit_zero "$LAST_EXIT" "openssl req -x509 should work with [$name]"
     run_clu req -x509 -new -key "$key" -config "$name.cnf" -subj "/CN=$name" -out "$name.clu.pem"
     assert_exit_zero "$LAST_EXIT" "req -x509 should work with [$name]"
-    ext_summary "$name.ossl.pem" nocrit > "$name.ossl.txt"
-    ext_summary "$name.clu.pem" nocrit > "$name.clu.txt"
+    ext_summary "$name.ossl.pem" > "$name.ossl.txt"
+    ext_summary "$name.clu.pem" > "$name.clu.txt"
     cmp -s "$name.ossl.txt" "$name.clu.txt" ||
         fail "[$name] extensions differ from openssl's: $(diff "$name.ossl.txt" "$name.clu.txt" | tr '\n' ' ')"
 }
@@ -34,3 +34,10 @@ same_exts leaf \
     'authorityKeyIdentifier = keyid:always' \
     'keyUsage = digitalSignature, keyEncipherment' \
     'nsCertType = server'
+
+# extendedKeyUsage used to be ignored by req -x509
+same_exts eku \
+    'basicConstraints = CA:FALSE' \
+    'keyUsage = critical, digitalSignature' \
+    'extendedKeyUsage = serverAuth, clientAuth, 1.3.6.1.5.5.7.3.17' \
+    'subjectKeyIdentifier = hash'

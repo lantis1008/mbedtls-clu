@@ -231,15 +231,10 @@ int req_main(int argc, char** argv, int argi)
 	clu_conf* conf = NULL;
 	const char* dn_section = NULL;
 	const char* ext_section = NULL;
+	clu_ext_source ext_src;
 	const char* conf_default_keyfile = NULL;
 	const char* conf_default_md = NULL;
 	const char* dn_commonname = NULL;
-	const char* ext_basic_constraints = NULL;
-	const char* ext_subject_key_identifier = NULL;
-	const char* ext_authority_key_identifier = NULL;
-	const char* ext_key_usage = NULL;
-	const char* ext_extended_key_usage = NULL;
-	const char* ext_ns_cert_type = NULL;
 	
     /*
      * Set to sane values
@@ -361,15 +356,10 @@ int req_main(int argc, char** argv, int argi)
 	{
 		dn_commonname = clu_conf_get_in(conf, dn_section, "commonName_default");
 	}
-	if(ext_section != NULL)
-	{
-		ext_basic_constraints = clu_conf_get_in(conf, ext_section, "basicConstraints");
-		ext_subject_key_identifier = clu_conf_get_in(conf, ext_section, "subjectKeyIdentifier");
-		ext_authority_key_identifier = clu_conf_get_in(conf, ext_section, "authorityKeyIdentifier");
-		ext_key_usage = clu_conf_get_in(conf, ext_section, "keyUsage");
-		ext_extended_key_usage = clu_conf_get_in(conf, ext_section, "extendedKeyUsage");
-		ext_ns_cert_type = clu_conf_get_in(conf, ext_section, "nsCertType");
-	}
+	ext_src.conf = conf;
+	ext_src.section = ext_section;
+	ext_src.override = NULL;
+	ext_src.override_section = NULL;
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_keyfile %s\n", conf_default_keyfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", conf_default_md);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: distinguished_name %s\n", dn_section);
@@ -760,15 +750,7 @@ int req_main(int argc, char** argv, int argi)
 		fflush(stdout);
 
 		// Check if version must be promoted
-		if(version == MBEDTLS_X509_CRT_VERSION_1 && (
-			ext_authority_key_identifier != NULL ||
-			ext_subject_key_identifier != NULL ||
-			ext_key_usage != NULL ||
-			ext_basic_constraints != NULL ||
-			ext_extended_key_usage != NULL ||
-			ext_ns_cert_type != NULL
-			)
-		)
+		if(version == MBEDTLS_X509_CRT_VERSION_1 && clu_x509_has_extensions(&ext_src))
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Version promoted from 1 to 3 due to 1 (or more) extensions requested\n");
 			version = MBEDTLS_X509_CRT_VERSION_3;
@@ -828,267 +810,9 @@ int req_main(int argc, char** argv, int argi)
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 		
-		if(version == MBEDTLS_X509_CRT_VERSION_3)
+		if(version == MBEDTLS_X509_CRT_VERSION_3 && (ret = clu_x509_add_extensions(&crt, &ext_src)) != 0)
 		{
-			unsigned int key_usage = 0;
-			char ns_cert_type = 0;
-			if(ext_basic_constraints != NULL)
-			{
-				// Config input
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Basic Constraints extension ...");
-				fflush(stdout);
-				
-				int is_ca = 1;
-				int max_pathlen = -1;
-				const char* line = ext_basic_constraints;
-				unsigned long num_line_pieces;
-				char* separators = ",";
-				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
-				
-				for(unsigned long i = 0; i < num_line_pieces; i++)
-				{
-					char* line_piece = clu_trim(line_pieces[i]);
-					if(strstr(line_piece, "CA:") != NULL)
-					{
-						// Found CA constraint
-						char* tmp = xstrdup(line_piece+3);
-						clu_str_lower(tmp);
-						if(strcmp(tmp,"true") == 0)
-						{
-							is_ca = 1;
-						}
-						else
-						{
-							is_ca = 0;
-						}
-						free(tmp);
-					}
-					else if(strstr(line_piece, "pathlen:") != NULL)
-					{
-						// Found path length constraint
-						char* tmp = xstrdup(line_piece+8);
-						max_pathlen = atoi(tmp);
-						free(tmp);
-					}
-				}
-				
-				clu_strv_free(line_pieces);
-				
-				ret = mbedtls_x509write_crt_set_basic_constraints(&crt, is_ca, max_pathlen);
-				if (ret != 0) {
-					mbedtls_strerror(ret, buf, 1024);
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  x509write_crt_set_basic_constraints "
-								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-					goto exit;
-				}
-
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-			}
-			
-#if defined(MBEDTLS_SHA1_C)
-			if(ext_subject_key_identifier != NULL)
-			{
-				int setExt = 1; // for req, ca, x509 this should be the default anyway
-				const char* line = ext_subject_key_identifier;
-				unsigned long num_line_pieces;
-				char* separators = ",";
-				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
-				
-				for(unsigned long i = 0; i < num_line_pieces; i++)
-				{
-					char* line_piece = clu_trim(line_pieces[i]);
-					clu_str_lower(line_piece);
-					if(strcmp(line_piece, "hash") == 0)
-					{
-						setExt = 1;
-					}
-					else if(strcmp(line_piece, "none") == 0)
-					{
-						setExt = 0;
-					}
-				}
-				
-				clu_strv_free(line_pieces);
-				
-				if(setExt)
-				{
-					mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Subject Key Identifier ...");
-					fflush(stdout);
-
-					ret = mbedtls_x509write_crt_set_subject_key_identifier(&crt);
-					if (ret != 0) {
-						mbedtls_strerror(ret, buf, 1024);
-						mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_subject"
-									   "_key_identifier returned -0x%04x - %s\n\n",
-									   (unsigned int) -ret, buf);
-						goto exit;
-					}
-
-					mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-				}
-			}
-			
-			if(ext_authority_key_identifier != NULL)
-			{
-				int setExt = 0; // for req, ca, x509 this should be the default for self-signed
-				const char* line = ext_authority_key_identifier;
-				unsigned long num_line_pieces;
-				char* separators = ",";
-				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
-				
-				for(unsigned long i = 0; i < num_line_pieces; i++)
-				{
-					char* line_piece = clu_trim(line_pieces[i]);
-					clu_str_lower(line_piece);
-					if(strstr(line_piece, "keyid") != NULL)
-					{
-						setExt = 1;
-					}
-					else if(strstr(line_piece, "issuer") != NULL)
-					{
-						// Note we don't write out the issuer name/serial currently, so this is silently ignored
-						setExt = 1;
-					}
-					else if(strstr(line_piece, "none") != NULL)
-					{
-						setExt = 0;
-					}
-				}
-				
-				clu_strv_free(line_pieces);
-				
-				if(setExt)
-				{
-					mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Authority Key Identifier ...");
-					fflush(stdout);
-
-					ret = mbedtls_x509write_crt_set_authority_key_identifier(&crt);
-					if (ret != 0) {
-						mbedtls_strerror(ret, buf, 1024);
-						mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_authority_"
-									   "key_identifier returned -0x%04x - %s\n\n",
-									   (unsigned int) -ret, buf);
-						goto exit;
-					}
-
-					mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-				}
-			}
-			
-#endif
-			if(ext_key_usage != NULL)
-			{
-				const char* line = ext_key_usage;
-				unsigned long num_line_pieces;
-				char* separators = ",";
-				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
-				
-				for(unsigned long i = 0; i < num_line_pieces; i++)
-				{
-					char* line_piece = clu_trim(line_pieces[i]);
-					clu_str_lower(line_piece);
-					if(strcmp(line_piece, "digitalsignature") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_DIGITAL_SIGNATURE;
-					}
-					else if(strcmp(line_piece, "nonrepudiation") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_NON_REPUDIATION;
-					}
-					else if(strcmp(line_piece, "keyencipherment") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_KEY_ENCIPHERMENT;
-					}
-					else if(strcmp(line_piece, "dataencipherment") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_DATA_ENCIPHERMENT;
-					}
-					else if(strcmp(line_piece, "keyagreement") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_KEY_AGREEMENT;
-					}
-					else if(strcmp(line_piece, "keycertsign") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_KEY_CERT_SIGN;
-					}
-					else if(strcmp(line_piece, "crlsign") == 0)
-					{
-						key_usage |= MBEDTLS_X509_KU_CRL_SIGN;
-					}
-				}
-				
-				clu_strv_free(line_pieces);
-				
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Key Usage extension ...");
-				fflush(stdout);
-
-				ret = mbedtls_x509write_crt_set_key_usage(&crt, key_usage);
-				if (ret != 0) {
-					mbedtls_strerror(ret, buf, 1024);
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_key_usage "
-								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-					goto exit;
-				}
-
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-			}
-			
-			if(ext_ns_cert_type != NULL)
-			{
-				const char* line = ext_ns_cert_type;
-				unsigned long num_line_pieces;
-				char* separators = ",";
-				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
-				
-				for(unsigned long i = 0; i < num_line_pieces; i++)
-				{
-					char* line_piece = clu_trim(line_pieces[i]);
-					clu_str_lower(line_piece);
-					if(strcmp(line_piece, "client") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_SSL_CLIENT;
-					}
-					else if(strcmp(line_piece, "server") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_SSL_SERVER;
-					}
-					else if(strcmp(line_piece, "email") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_EMAIL;
-					}
-					else if(strcmp(line_piece, "objsign") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_OBJECT_SIGNING;
-					}
-					else if(strcmp(line_piece, "sslca") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_SSL_CA;
-					}
-					else if(strcmp(line_piece, "emailca") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_EMAIL_CA;
-					}
-					else if(strcmp(line_piece, "objca") == 0)
-					{
-						ns_cert_type |= MBEDTLS_X509_NS_CERT_TYPE_OBJECT_SIGNING_CA;
-					}
-				}
-				
-				clu_strv_free(line_pieces);
-				
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the NS Cert Type extension ...");
-				fflush(stdout);
-
-				ret = mbedtls_x509write_crt_set_ns_cert_type(&crt, ns_cert_type);
-				if (ret != 0) {
-					mbedtls_strerror(ret, buf, 1024);
-					mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_ns_cert_type "
-								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-					goto exit;
-				}
-
-				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-			}
+			goto exit;
 		}
 		
 		if(!noout)
