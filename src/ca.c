@@ -227,6 +227,15 @@ static int crl_der(void* crl, unsigned char* buf, size_t size, clu_rng* rng)
 }
 
 //int main(int argc, char** argv)
+/* Options openssl has that we deliberately don't: the config file covers them */
+static int opt_unsupported(void* ctx, const char* name, const char* value)
+{
+	(void)ctx;
+	(void)value;
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: %s is not supported; set it in the config file\n", name);
+	return -1;
+}
+
 int ca_main(int argc, char** argv, int argi)
 {
     int ret = 1;
@@ -237,8 +246,7 @@ int ca_main(int argc, char** argv, int argi)
                        *subject_key = &loaded_subject_key;
     char buf[1024];
     char issuer_name[256];
-    int i;
-    char *p, *q;
+    char *q;
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     char subject_name[256];
     mbedtls_x509_csr csr;
@@ -248,27 +256,25 @@ int ca_main(int argc, char** argv, int argi)
     clu_rng rng;
     const char *pers = "ca";
 	
-	char* csr_infile = NULL;
+	const char* csr_infile = NULL;
 	int input_csr_format = FORMAT_PEM;
-	char* outfile = NULL;
+	const char* outfile = NULL;
 	const char* conffile = NULL;
-	char* conffilein = NULL;
-	char* ca_section_name = NULL;
-	char* ca_policy_section_name = NULL;
-	char* startdate_in = NULL;
-	char* enddate_in = NULL;
-	char* daysin = NULL;
-	char* md_alg_in = NULL;
+	const char* conffilein = NULL;
+	const char* startdate_in = NULL;
+	const char* enddate_in = NULL;
+	const char* daysin = NULL;
+	const char* md_alg_in = NULL;
 	mbedtls_md_type_t md_alg;
 	const char* md_alg_name = NULL;
-	char* key_filein = NULL;
-	char* key_passin = NULL;
-	char* cacrt_filein = NULL;
+	const char* key_filein = NULL;
+	const char* key_passin = NULL;
+	const char* cacrt_filein = NULL;
 	char* serialval = NULL;
-	char* crtrevoke_in = NULL;
+	const char* crtrevoke_in = NULL;
 	int gencrl = 0;
-	char* crldays_in = NULL;
-	char* extfile_in = NULL;
+	const char* crldays_in = NULL;
+	const char* extfile_in = NULL;
 	
 	int version = DFL_VERSION;
 	int days = 0;
@@ -297,232 +303,76 @@ int ca_main(int argc, char** argv, int argi)
     memset(buf, 0, 1024);
 
 	
-	if(argc < 2)
+	// -batch and -utf8 are accepted for openssl compatibility: batch is the
+	// only mode, and utf8 is not supported
+	int ignored = 0;
+	const char* certreq = NULL;
+	const clu_opt opts[] = {
+		{ "-batch",      CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-utf8",       CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-in",         CLU_OPT_STR,    &csr_infile,       0, NULL },
+		{ "-inform",     CLU_OPT_FORMAT, &input_csr_format, 0, NULL },
+		{ "-out",        CLU_OPT_STR,    &outfile,          0, NULL },
+		{ "-config",     CLU_OPT_STR,    &conffilein,       0, NULL },
+		{ "-name",       CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-section",    CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-policy",     CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-crl_reason", CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-startdate",  CLU_OPT_STR,    &startdate_in,     0, NULL },
+		{ "-enddate",    CLU_OPT_STR,    &enddate_in,       0, NULL },
+		{ "-days",       CLU_OPT_STR,    &daysin,           0, NULL },
+		{ "-md",         CLU_OPT_STR,    &md_alg_in,        0, NULL },
+		{ "-keyfile",    CLU_OPT_STR,    &key_filein,       0, NULL },
+		{ "-passin",     CLU_OPT_STR,    &key_passin,       0, NULL },
+		{ "-cert",       CLU_OPT_STR,    &cacrt_filein,     0, NULL },
+		{ "-revoke",     CLU_OPT_STR,    &crtrevoke_in,     0, NULL },
+		{ "-gencrl",     CLU_OPT_FLAG,   &gencrl,           1, NULL },
+		{ "-crl_days",   CLU_OPT_STR,    &crldays_in,       0, NULL },
+		{ "-extfile",    CLU_OPT_STR,    &extfile_in,       0, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "ca", opts, NULL, NULL, &certreq, 1, 0 };
+
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-usage:
-		mbedtls_printf(USAGE);
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
+			exit_code = MBEDTLS_EXIT_SUCCESS;
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
+	}
+	(void)ignored;
+	if(certreq != NULL)
+	{
+		if(csr_infile != NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Give the certificate request with -in or as an argument, not both\n");
+			goto exit;
+		}
+		csr_infile = certreq;
+	}
+	if(gencrl && crtrevoke_in != NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -gencrl and -revoke cannot be used together\n");
 		goto exit;
 	}
-	
-	for(i = argi; i < argc; i++)
+	if(daysin != NULL && (startdate_in != NULL || enddate_in != NULL))
 	{
-		p = argv[i];
-		
-		if(strcmp(p,"-help") == 0)
-		{
-			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-batch") == 0 || strcmp(p,"-utf8") == 0 /*|| strcmp(p,"-nodes") == 0 || strcmp(p,"-noenc") == 0*/)
-		{
-			// These parameters are silently ignored. They are included for compatibility with the openssl equivalent utility
-			// -new is implied as we don't support taking an existing request and signing it
-			// We don't support interactive mode so -batch is the default
-			// We don't support -utf8
-			// We don't support password encrypting so nodes/noenc are implied
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the input cert request. Advance i
-			i += 1;
-			p = argv[i];
-			csr_infile = xstrdup(p);
-		}
-		else if(strcmp(p,"-inform") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the input csr format. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"PEM") == 0)
-			{
-				input_csr_format = FORMAT_PEM;
-			}
-			else if(strcmp(p,"DER") == 0)
-			{
-				input_csr_format = FORMAT_DER;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the filepath. Advance i
-			i += 1;
-			outfile = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-config") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the config path. Advance i
-			i += 1;
-			p = argv[i];
-			conffilein = xstrdup(p);
-		}
-		else if(strcmp(p,"-name") == 0 && i + 1 < argc)
-		{
-			// UNSUPPORTED. USE CONFIG.
-			goto usage;
-			// argv[i+1] should be the section name for CA. Advance i
-			i += 1;
-			p = argv[i];
-			if(ca_section_name != NULL)
-			{
-				// -section is an alias for -name. Don't let people use both
-				goto usage;
-			}
-			ca_section_name = xstrdup(p);
-		}
-		else if(strcmp(p,"-section") == 0 && i + 1 < argc)
-		{
-			// UNSUPPORTED. USE CONFIG.
-			goto usage;
-			// argv[i+1] should be the section name for CA. Advance i
-			i += 1;
-			p = argv[i];
-			if(ca_section_name != NULL)
-			{
-				// -name is an alias for -section. Don't let people use both
-				goto usage;
-			}
-			ca_section_name = xstrdup(p);
-		}
-		else if(strcmp(p,"-policy") == 0 && i + 1 < argc)
-		{
-			// UNSUPPORTED. USE CONFIG.
-			goto usage;
-			// argv[i+1] should be the section name for CA policy. Advance i
-			i += 1;
-			p = argv[i];
-			ca_policy_section_name = xstrdup(p);
-		}
-		else if(strcmp(p,"-startdate") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the notBefore. Advance i
-			i += 1;
-			p = argv[i];
-			if(daysin != NULL)
-			{
-				// Use both startdate + enddate OR days, not both
-				goto usage;
-			}
-			startdate_in = xstrdup(p);
-		}
-		else if(strcmp(p,"-enddate") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the notAfter. Advance i
-			i += 1;
-			p = argv[i];
-			if(daysin != NULL)
-			{
-				// Use both startdate + enddate OR days, not both
-				goto usage;
-			}
-			enddate_in = xstrdup(p);
-		}
-		else if(strcmp(p,"-days") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the number of days. Advance i
-			i += 1;
-			p = argv[i];
-			if(startdate_in != NULL || enddate_in != NULL)
-			{
-				// Use both startdate + enddate OR days, not both
-				goto usage;
-			}
-			daysin = xstrdup(p);
-		}
-		else if(strcmp(p,"-md") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the algorithm. Advance i
-			i += 1;
-			p = argv[i];
-			md_alg_in = xstrdup(p);
-		}
-		else if(strcmp(p,"-keyfile") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the key file. Advance i
-			i += 1;
-			p = argv[i];
-			key_filein = xstrdup(p);
-		}
-		else if(strcmp(p,"-passin") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the key password. Advance i
-			i += 1;
-			p = argv[i];
-			key_passin = xstrdup(p);
-		}
-		else if(strcmp(p,"-cert") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the CA cert file. Advance i
-			i += 1;
-			p = argv[i];
-			cacrt_filein = xstrdup(p);
-		}
-		else if(strcmp(p,"-revoke") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the cert file to revoke. Advance i
-			if(gencrl)
-			{
-				// Can't do both at the same time
-				goto usage;
-			}
-			i += 1;
-			p = argv[i];
-			crtrevoke_in = xstrdup(p);
-		}
-		else if(strcmp(p,"-gencrl") == 0)
-		{
-			if(crtrevoke_in != NULL)
-			{
-				// Can't do both at the same time
-				goto usage;
-			}
-			gencrl = 1;
-		}
-		else if(strcmp(p,"-crl_days") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the crl days. Advance i
-			i += 1;
-			p = argv[i];
-			crldays_in = xstrdup(p);
-		}
-		else if(strcmp(p,"-extfile") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the x509 extension file to parse. Advance i
-			i += 1;
-			p = argv[i];
-			extfile_in = xstrdup(p);
-		}
-		else if(i == argc - 1)
-		{
-			// Last arg should be the certificate request if it has not already been handled
-			if(csr_infile != NULL)
-			{
-				// Can't have both -in and the file specified as a parameters
-				goto usage;
-			}
-			csr_infile = xstrdup(p);
-		}
-		else
-		{
-			goto usage;
-		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Use -days or -startdate/-enddate, not both\n");
+		goto exit;
 	}
-	
 	if(((outfile == NULL || csr_infile == NULL) && crtrevoke_in == NULL && !gencrl) ||
 		(gencrl && outfile == NULL))
 	{
-		goto usage;
+		clu_usage(USAGE, 0);
+		goto exit;
 	}
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: csr_infile: %s\n", csr_infile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: input_csr_format: %s\n", (input_csr_format == FORMAT_PEM ? "PEM" : "DER"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: outfile: %s\n", outfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: conffilein: %s\n", conffilein);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_section_name: %s\n", (ca_section_name ? ca_section_name : "(null)"));
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_policy_section_name: %s\n", (ca_policy_section_name ? ca_policy_section_name : "(null)"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: startdate_in: %s\n", startdate_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: enddate_in: %s\n", enddate_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: daysin: %s\n", daysin);
@@ -587,7 +437,8 @@ usage:
 	// Set the CA keyfile
 	if(key_filein == NULL && ca_params.private_key == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No CA key: use -keyfile, or set private_key in the config\n");
+		goto exit;
 	}
 	else if(key_filein == NULL && ca_params.private_key != NULL)
 	{
@@ -598,7 +449,8 @@ usage:
 	// Set the CA certfile
 	if(cacrt_filein == NULL && ca_params.certificate == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No CA certificate: use -cert, or set certificate in the config\n");
+		goto exit;
 	}
 	else if(cacrt_filein == NULL && ca_params.certificate != NULL)
 	{
@@ -609,7 +461,8 @@ usage:
 	// Set the md
 	if(md_alg_in == NULL && ca_params.default_md == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No digest: use -md, or set default_md in the config\n");
+		goto exit;
 	}
 	else if(md_alg_in == NULL && ca_params.default_md != NULL)
 	{
@@ -625,16 +478,13 @@ usage:
 		clu_str_upper(md);
 		
 		md_info = mbedtls_md_info_from_string(md);
+		free(md);
 		if (md_info == NULL) {
-			mbedtls_printf("Invalid digest provided: %s\n", md_alg_in);
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Invalid digest: %s\n", md_alg_in);
+			goto exit;
 		}
 		md_alg = mbedtls_md_get_type(md_info);
 		md_alg_name = mbedtls_md_get_name(md_info);
-	}
-	else
-	{
-		goto usage;
 	}
 	
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final digest: %s\n", md_alg_name);
@@ -869,7 +719,8 @@ usage:
 		
 		if(days == 0)
 		{
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -crl_days must not be 0\n");
+			goto exit;
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CRL Days: %d\n",days);
 		timenow += (days * ONEDAY);
@@ -1224,7 +1075,8 @@ usage:
 			}
 			else
 			{
-				goto usage;
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Invalid -startdate (YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ): %s\n", startdate_in);
+				goto exit;
 			}
 			if(strlen(enddate_in) == 13)
 			{
@@ -1242,7 +1094,8 @@ usage:
 			}
 			else
 			{
-				goto usage;
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Invalid -enddate (YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ): %s\n", enddate_in);
+				goto exit;
 			}
 		}
 		else if(daysin != NULL)
@@ -1263,8 +1116,8 @@ usage:
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"days: %d\n",days);
 		if(startdate_in == NULL && enddate_in == NULL && days <= 0)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"Days cannot be <= 0\n");
-			goto usage;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -days must be greater than 0\n");
+			goto exit;
 		}
 		else if(startdate_in == NULL && enddate_in == NULL && days > 0)
 		{
