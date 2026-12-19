@@ -202,7 +202,24 @@ int parse_config_file(const char* conffile, int reqtype, void* void_params);
 
 int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b);
 
-int write_certificate(mbedtls_x509write_cert *crt, const char *output_file,
-                      int (*f_rng)(void *, unsigned char *, size_t),
-                      void *p_rng);
+/*
+ * Output writing. A clu_der_fn writes obj's DER encoding at the END of buf
+ * (the mbedtls *_der convention) and returns its length, or a negative error.
+ */
+typedef int (*clu_der_fn)(void* obj, unsigned char* buf, size_t size, clu_rng* rng);
+
+/* DER-encode obj into a new heap buffer, growing it as needed. *der points into *buf; free(*buf) */
+int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, unsigned char** der, size_t* len);
+
+/* PEM-encode DER with "-----BEGIN <label>-----" armour into a new NUL-terminated string */
+int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char** pem);
+
+/* Write DER as format (FORMAT_DER, or FORMAT_PEM with label) to path, or stdout if NULL. Logs errors */
+int clu_write_der_blob(const char* path, int format, const char* label, const unsigned char* der, size_t len);
+
+/* Encode obj with fn, then clu_write_der_blob(). Logs errors */
+int clu_write_output(const char* path, int format, const char* label, clu_der_fn fn, void* obj, clu_rng* rng);
+
+/* clu_der_fn for an mbedtls_x509write_cert; needs a seeded rng */
+int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng);
 #endif

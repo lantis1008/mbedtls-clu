@@ -94,69 +94,10 @@ int req_main(void)
 }
 #else
 
-int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, unsigned char* output_buf,
-                              size_t output_buf_size, size_t* len,
-                              int (*f_rng)(void *, unsigned char *, size_t),
-                              void *p_rng)
+static int csr_der(void* req, unsigned char* buf, size_t size, clu_rng* rng)
 {
-	int ret;
-	
-	memset(output_buf, 0, output_buf_size);
-	if(format == FORMAT_PEM)
-	{
-		if ((ret = mbedtls_x509write_csr_pem(req, output_buf, output_buf_size, f_rng, p_rng)) < 0) {
-			return ret;
-		}
-
-		*len = strlen((char *) output_buf);
-	}
-    else
-	{
-		if ((ret = mbedtls_x509write_csr_der(req, output_buf, output_buf_size, f_rng, p_rng)) < 0) {
-            return ret;
-        }
-
-        *len = ret;
-        //c = output_buf + sizeof(output_buf) - len;
-	}
-
-	return 0;
-}
-
-int write_certificate_request(mbedtls_x509write_csr *req, int format, const char *output_file,
-                              int (*f_rng)(void *, unsigned char *, size_t),
-                              void *p_rng)
-{
-    int ret;
-    FILE *f;
-    unsigned char output_buf[4096];
-	unsigned char* c = output_buf;
-    size_t len = 0;
-
-    memset(output_buf, 0, 4096);
-	
-	if((ret = write_certificate_request_buffer(req, format, output_buf, sizeof(output_buf), &len, f_rng, p_rng)) < 0)
-	{
-		return ret;
-	}
-	
-	if(format == FORMAT_DER)
-	{
-		c = output_buf + sizeof(output_buf) - len;
-	}
-
-    if ((f = fopen(output_file, "w")) == NULL) {
-        return -1;
-    }
-
-    if (fwrite(c, 1, len, f) != len) {
-        fclose(f);
-        return -1;
-    }
-
-    fclose(f);
-
-    return 0;
+	return mbedtls_x509write_csr_der((mbedtls_x509write_csr*)req, buf, size,
+									 mbedtls_ctr_drbg_random, &rng->ctr_drbg);
 }
 
 /*
@@ -769,7 +710,8 @@ usage:
 
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 
-	if(!noout)
+	// With -x509 the request is only an intermediate; -out gets the certificate
+	if(!noout && reqtype == REQ_TYPE_CSR)
 	{
 		/*
 		 * 1.2. Writing the request
@@ -777,9 +719,7 @@ usage:
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate request ...");
 		fflush(stdout);
 
-		if ((ret = write_certificate_request(&req, output_format, outfile,
-											 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_certificate_request %d", ret);
+		if ((ret = clu_write_output(outfile, output_format, "CERTIFICATE REQUEST", csr_der, &req, &rng)) != 0) {
 			goto exit;
 		}
 
@@ -860,26 +800,20 @@ usage:
 		// Use the certificate request we just generated
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Parsing certificate request...");
 		
-		unsigned char output_buf[4096];
-		unsigned char* c = output_buf;
-		size_t len = 0;
+		unsigned char* csr_buf;
+		unsigned char* csr_der_data;
+		size_t csr_der_len;
 
-		memset(output_buf, 0, 4096);
-		
-		if((ret = write_certificate_request_buffer(&req, output_format, output_buf, sizeof(output_buf), &len, mbedtls_ctr_drbg_random, &rng.ctr_drbg)) < 0)
+		if((ret = clu_encode_der(csr_der, &req, &rng, &csr_buf, &csr_der_data, &csr_der_len)) != 0)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_certificate_request_buffer returned %d\n", ret);
+			clu_err(ret, "Encoding the certificate request");
 			goto exit;
 		}
-		if(output_format == FORMAT_DER)
+		ret = mbedtls_x509_csr_parse_der(&csr, csr_der_data, csr_der_len);
+		free(csr_buf);
+		if(ret != 0)
 		{
-			c = output_buf + sizeof(output_buf) - len;
-		}
-		
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"output_buf: %s\n", c);
-		if((ret = mbedtls_x509_csr_parse(&csr, c, len+1)) != 0)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed \n  !  mbedtls_x509_csr_parser returned %d\n", ret);
+			clu_err(ret, "Parsing the certificate request");
 			goto exit;
 		}
 
@@ -1264,11 +1198,7 @@ usage:
 			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
 			fflush(stdout);
 
-			if ((ret = write_certificate(&crt, outfile,
-										 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
-				mbedtls_strerror(ret, buf, 1024);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_certificate -0x%04x - %s\n\n",
-							   (unsigned int) -ret, buf);
+			if ((ret = clu_write_output(outfile, output_format, "CERTIFICATE", clu_crt_der, &crt, &rng)) != 0) {
 				goto exit;
 			}
 

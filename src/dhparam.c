@@ -114,96 +114,61 @@ end_of_export:
     return (int) len;
 }
 
-/*
- *  DHParams ::= SEQUENCE {					1 + 3
- *      prime			INTEGER,  -- P		1 + 3 + MPI_MAX + 1
- *      generator		INTEGER   -- G		1 + 3 + MPI_MAX + 1
- *  }
- */
-#define DHM_PARAMS_DER_MAX_BYTES (14 + 2 * MBEDTLS_MPI_MAX_SIZE)
-#define DHM_PARAMS_BEGIN "-----BEGIN DH PARAMETERS-----"
-#define DHM_PARAMS_END "-----END DH PARAMETERS-----"
-int mbedtls_dhm_params_write_pem(mbedtls_mpi* G, mbedtls_mpi* P, unsigned char* buf, size_t size)
+typedef struct dhm_params {
+	mbedtls_mpi* G;
+	mbedtls_mpi* P;
+} dhm_params;
+
+static int dhm_params_der(void* obj, unsigned char* buf, size_t size, clu_rng* rng)
 {
-	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-	unsigned char *output_buf = NULL;
-    output_buf = mbedtls_calloc(1, DHM_PARAMS_DER_MAX_BYTES);
-    if (output_buf == NULL) {
-        return MBEDTLS_ERR_DHM_ALLOC_FAILED; //FIXME -- this isn't strictly correct
-    }
-    size_t olen = 0;
-	
-	if ((ret = mbedtls_dhm_params_write_der(G, P, output_buf,
-											DHM_PARAMS_DER_MAX_BYTES)) < 0) {
-        goto cleanup;
-    }
-
-    if ((ret = mbedtls_pem_write_buffer(DHM_PARAMS_BEGIN "\n", DHM_PARAMS_END "\n",
-                                        output_buf + DHM_PARAMS_DER_MAX_BYTES - ret,
-                                        ret, buf, size, &olen)) != 0) {
-        goto cleanup;
-    }
-
-    ret = 0;
-cleanup:
-    mbedtls_free(output_buf);
-    return ret;
+	dhm_params* params = obj;
+	(void)rng;
+	return mbedtls_dhm_params_write_der(params->G, params->P, buf, size);
 }
 
 int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_format, const char* output_file)
 {
 	int ret;
-    FILE *f;
-    unsigned char output_buf[16000];
-    unsigned char *c = output_buf;
-    size_t len = 0;
+	dhm_params params = { G, P };
+	int format = (output_format == OUTPUT_FORMAT_PEM ? FORMAT_PEM : FORMAT_DER);
+	unsigned char* buf;
+	unsigned char* der;
+	size_t len;
 
-    memset(output_buf, 0, 16000);
+	if ((ret = clu_encode_der(dhm_params_der, &params, NULL, &buf, &der, &len)) != 0) {
+		clu_err(ret, "Encoding the DH parameters");
+		return ret;
+	}
 
-	if(output_format == OUTPUT_FORMAT_PEM)
+	if(format == FORMAT_PEM && textout)
 	{
-		if ((ret = mbedtls_dhm_params_write_pem(G, P, output_buf, 16000)) != 0) {
+		char* pem;
+		if((ret = clu_pem_encode("DH PARAMETERS", der, len, &pem)) != 0)
+		{
+			clu_err(ret, "PEM encoding");
+			free(buf);
 			return ret;
 		}
-		
-		len = strlen((char *) output_buf);
-		
-		if(textout)
+		mbedtls_printf("\nDH Parameters: (%zd bit)\n",mbedtls_mpi_bitlen(P));
+		if((ret = print_mpi_hex_text(P, "P")) == 0)
 		{
-			mbedtls_printf("\nDH Parameters: (%zd bit)\n",mbedtls_mpi_bitlen(P));
-			if((ret = print_mpi_hex_text(P, "P")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_inthex_text(G, "G")) != 0)
-			{
-				return ret;
-			}
-			mbedtls_printf("%s\n",output_buf);
+			ret = print_mpi_inthex_text(G, "G");
+		}
+		if(ret == 0)
+		{
+			mbedtls_printf("%s\n", pem);
+		}
+		free(pem);
+		if(ret != 0)
+		{
+			free(buf);
+			return ret;
 		}
 	}
-	else
-	{
-		if ((ret = mbedtls_dhm_params_write_der(G, P, output_buf, 16000)) < 0) {
-            return ret;
-        }
 
-        len = ret;
-        c = output_buf + sizeof(output_buf) - len;
-	}
-
-    if ((f = fopen(output_file, "w")) == NULL) {
-        return -1;
-    }
-
-    if (fwrite(c, 1, len, f) != len) {
-        fclose(f);
-        return -1;
-    }
-
-    fclose(f);
-
-    return 0;
+	ret = clu_write_der_blob(output_file, format, "DH PARAMETERS", der, len);
+	free(buf);
+	return ret;
 }
 
 int dhparam_main(int argc, char** argv, int argi)
@@ -485,7 +450,6 @@ usage:
 		fflush(stdout);
 
 		if((ret = write_dhm_params(&G, &P, text, output_format, outfile)) != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! write_dhm_params returned %d\n\n", ret);
 			goto exit;
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n\n");

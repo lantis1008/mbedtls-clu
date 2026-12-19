@@ -223,33 +223,37 @@ static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* headi
 	return ret;
 }
 
+static int key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	(void)rng;
+	return mbedtls_pk_write_key_der((mbedtls_pk_context*)key, buf, size);
+}
+
 static int write_private_key(mbedtls_pk_context *key, int textout, int format, const char *output_file)
 {
     int ret;
-    FILE *f;
-    unsigned char output_buf[16000];
-    unsigned char *c = output_buf;
-    size_t len = 0;
+    unsigned char* buf;
+    unsigned char* der;
+    size_t len;
+    // Same armour mbedtls_pk_write_key_pem uses for these DER forms
+    const char* label = (mbedtls_pk_get_type(key) == MBEDTLS_PK_RSA ? "RSA PRIVATE KEY" : "EC PRIVATE KEY");
 
-    memset(output_buf, 0, 16000);
-    if (format == FORMAT_PEM) {
-        if ((ret = mbedtls_pk_write_key_pem(key, output_buf, 16000)) != 0) {
-            return ret;
-        }
-
-        len = strlen((char *) output_buf);
-    } else {
-        if ((ret = mbedtls_pk_write_key_der(key, output_buf, 16000)) < 0) {
-            return ret;
-        }
-
-        len = ret;
-        c = output_buf + sizeof(output_buf) - len;
+    if ((ret = clu_encode_der(key_der, key, NULL, &buf, &der, &len)) != 0) {
+        clu_err(ret, "Encoding the private key");
+        return -1;
     }
 	
 	if(textout)
 	{
-		mbedtls_printf("\n%s\n",output_buf);
+		char* pem = NULL;
+		if(format == FORMAT_PEM && (ret = clu_pem_encode(label, der, len, &pem)) != 0)
+		{
+			clu_err(ret, "PEM encoding");
+			free(buf);
+			return -1;
+		}
+		mbedtls_printf("\n%s\n", (pem == NULL ? "" : pem));
+		free(pem);
 		if(mbedtls_pk_get_type(key) == MBEDTLS_PK_RSA)
 		{
 			mbedtls_mpi N, P, Q, D, E, DP, DQ, QP;
@@ -362,20 +366,9 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
 		}
 	}
 
-    if ((f = fopen(output_file, "wb")) == NULL) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", output_file, strerror(errno));
-        return -1;
-    }
-
-    if (fwrite(c, 1, len, f) != len) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not write %s: %s\n", output_file, strerror(errno));
-        fclose(f);
-        return -1;
-    }
-
-    fclose(f);
-
-    return 0;
+    ret = clu_write_der_blob(output_file, format, label, der, len);
+    free(buf);
+    return (ret == 0 ? 0 : -1);
 }
 
 int genpkey_main(int argc, char** argv, int argi)
@@ -670,9 +663,6 @@ usage:
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing key to file...");
 
     if ((ret = write_private_key(&key, text, output_format, outfile)) != 0) {
-        if (ret != -1) {
-            clu_err(ret, "Writing the private key");
-        }
         goto exit;
     }
 

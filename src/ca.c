@@ -220,35 +220,10 @@ int write_database_old_new(char* databasefile, ca_db* ca_database, unsigned long
 	return ret;
 }
 
-int write_crl(mbedtls_x509write_crl *crl, const char *output_file,
-                      int (*f_rng)(void *, unsigned char *, size_t),
-                      void *p_rng)
+static int crl_der(void* crl, unsigned char* buf, size_t size, clu_rng* rng)
 {
-    int ret;
-    FILE *f;
-    unsigned char output_buf[100000];
-    size_t len = 0;
-
-    memset(output_buf, 0, 100000);
-    if ((ret = mbedtls_x509write_crl_pem(crl, output_buf, 100000,
-                                         f_rng, p_rng)) < 0) {
-        return ret;
-    }
-
-    len = strlen((char *) output_buf);
-
-    if ((f = fopen(output_file, "w")) == NULL) {
-        return -1;
-    }
-
-    if (fwrite(output_buf, 1, len, f) != len) {
-        fclose(f);
-        return -1;
-    }
-
-    fclose(f);
-
-    return 0;
+	return mbedtls_x509write_crl_der((mbedtls_x509write_crl*)crl, buf, size,
+									 mbedtls_ctr_drbg_random, &rng->ctr_drbg);
 }
 
 //int main(int argc, char** argv)
@@ -1007,11 +982,7 @@ usage:
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the CRL...");
 		fflush(stdout);
 
-		if ((ret = write_crl(&crl, outfile,
-									 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_crl -0x%04x - %s\n\n",
-						   (unsigned int) -ret, buf);
+		if ((ret = clu_write_output(outfile, FORMAT_PEM, "X509 CRL", crl_der, &crl, &rng)) != 0) {
 			goto exit;
 		}
 
@@ -1654,11 +1625,7 @@ usage:
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
 		fflush(stdout);
 
-		if ((ret = write_certificate(&crt, outfile,
-									 mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0) {
-			mbedtls_strerror(ret, buf, 1024);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  write_certificate -0x%04x - %s\n\n",
-						   (unsigned int) -ret, buf);
+		if ((ret = clu_write_output(outfile, FORMAT_PEM, "CERTIFICATE", clu_crt_der, &crt, &rng)) != 0) {
 			goto exit;
 		}
 

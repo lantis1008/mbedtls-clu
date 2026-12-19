@@ -29,12 +29,6 @@
 
 #include "crl.h"
 
-// mbedtls_pem_write_buffer is declared in mbedtls/pem.h (already included via
-// crl.h) and defined by libmbedcrypto. These two labels are the read-side
-// counterpart to the ones in x509write_crl.h - duplicated here rather than
-// pulling in that write-path header from this read-only utility.
-#define PEM_BEGIN_CRL	"-----BEGIN X509 CRL-----\n"
-#define PEM_END_CRL		"-----END X509 CRL-----\n"
 
 #define USAGE \
     "\n usage: crl [options]\n"															\
@@ -307,38 +301,10 @@ usage:
 
 	if(!noout && crlfile_out != NULL)
 	{
-		FILE* fout;
-
-		if ((fout = fopen(crlfile_out, "wb")) == NULL) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  Could not create %s\n\n", crlfile_out);
+		if(clu_write_der_blob(crlfile_out, output_format, "X509 CRL", crl.raw.p, crl.raw.len) != 0)
+		{
 			goto exit;
 		}
-
-		if(output_format == FORMAT_DER)
-		{
-			if (fwrite(crl.raw.p, 1, crl.raw.len, fout) != crl.raw.len) {
-				fclose(fout);
-				goto exit;
-			}
-		}
-		else
-		{
-			unsigned char pembuf[16000];
-			size_t olen = 0;
-
-			if (mbedtls_pem_write_buffer(PEM_BEGIN_CRL, PEM_END_CRL,
-										 crl.raw.p, crl.raw.len,
-										 pembuf, sizeof(pembuf), &olen) != 0) {
-				fclose(fout);
-				goto exit;
-			}
-			if (fwrite(pembuf, 1, strlen((char*) pembuf), fout) != strlen((char*) pembuf)) {
-				fclose(fout);
-				goto exit;
-			}
-		}
-
-		fclose(fout);
 	}
 
     exit_code = MBEDTLS_EXIT_SUCCESS;

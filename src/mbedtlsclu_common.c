@@ -18,6 +18,10 @@
 
 #include "mbedtlsclu_common.h"
 
+#include "mbedtls/asn1.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/pem.h"
+
 int log_level = MBEDTLSCLU_DFL_MSG_LEVEL;
 
 void clu_err(int ret, const char* what)
@@ -666,33 +670,127 @@ int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b)
     return 0;
 }
 
-int write_certificate(mbedtls_x509write_cert *crt, const char *output_file,
-                      int (*f_rng)(void *, unsigned char *, size_t),
-                      void *p_rng)
+#define CLU_OUTPUT_START_SIZE	4096
+#define CLU_OUTPUT_MAX_SIZE		(16 * 1024 * 1024)
+
+int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, unsigned char** der, size_t* len)
 {
-    int ret;
-    FILE *f;
-    unsigned char output_buf[4096];
-    size_t len = 0;
+	size_t size = CLU_OUTPUT_START_SIZE;
 
-    memset(output_buf, 0, 4096);
-    if ((ret = mbedtls_x509write_crt_pem(crt, output_buf, 4096,
-                                         f_rng, p_rng)) < 0) {
-        return ret;
-    }
+	*buf = NULL;
+	for(;;)
+	{
+		unsigned char* b = xmalloc(size);
+		int ret = fn(obj, b, size, rng);
 
-    len = strlen((char *) output_buf);
+		if(ret > 0)
+		{
+			*buf = b;
+			*der = b + size - ret;
+			*len = (size_t)ret;
+			return 0;
+		}
+		free(b);
+		if(ret == 0)
+		{
+			return MBEDTLS_ERR_ERROR_GENERIC_ERROR;
+		}
+		if((ret != MBEDTLS_ERR_ASN1_BUF_TOO_SMALL && ret != MBEDTLS_ERR_X509_BUFFER_TOO_SMALL) ||
+			size >= CLU_OUTPUT_MAX_SIZE)
+		{
+			return ret;
+		}
+		size *= 2;
+	}
+}
 
-    if ((f = fopen(output_file, "w")) == NULL) {
-        return -1;
-    }
+int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char** pem)
+{
+	char header[80];
+	char footer[80];
+	size_t olen = 0;
+	int ret;
 
-    if (fwrite(output_buf, 1, len, f) != len) {
-        fclose(f);
-        return -1;
-    }
+	*pem = NULL;
+	snprintf(header, sizeof(header), "-----BEGIN %s-----\n", label);
+	snprintf(footer, sizeof(footer), "-----END %s-----\n", label);
 
-    fclose(f);
+	// First call only reports the size needed (including the NUL)
+	ret = mbedtls_pem_write_buffer(header, footer, der, len, NULL, 0, &olen);
+	if(ret != MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL)
+	{
+		return (ret == 0 ? MBEDTLS_ERR_ERROR_GENERIC_ERROR : ret);
+	}
+	*pem = xmalloc(olen);
+	if((ret = mbedtls_pem_write_buffer(header, footer, der, len, (unsigned char*)*pem, olen, &olen)) != 0)
+	{
+		free(*pem);
+		*pem = NULL;
+	}
+	return ret;
+}
 
-    return 0;
+int clu_write_der_blob(const char* path, int format, const char* label, const unsigned char* der, size_t len)
+{
+	const unsigned char* data = der;
+	size_t n = len;
+	char* pem = NULL;
+	FILE* f;
+	int ret = 0;
+
+	if(format == FORMAT_PEM)
+	{
+		if((ret = clu_pem_encode(label, der, len, &pem)) != 0)
+		{
+			clu_err(ret, "PEM encoding");
+			return ret;
+		}
+		data = (const unsigned char*)pem;
+		n = strlen(pem);
+	}
+
+	f = (path == NULL ? stdout : fopen(path, "wb"));
+	if(f == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", path, strerror(errno));
+		free(pem);
+		return -1;
+	}
+	if(fwrite(data, 1, n, f) != n)
+	{
+		ret = -1;
+	}
+	if(path != NULL ? fclose(f) != 0 : fflush(f) != 0)
+	{
+		ret = -1;
+	}
+	if(ret != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not write %s: %s\n", (path == NULL ? "stdout" : path), strerror(errno));
+	}
+	free(pem);
+	return ret;
+}
+
+int clu_write_output(const char* path, int format, const char* label, clu_der_fn fn, void* obj, clu_rng* rng)
+{
+	unsigned char* buf;
+	unsigned char* der;
+	size_t len;
+	int ret;
+
+	if((ret = clu_encode_der(fn, obj, rng, &buf, &der, &len)) != 0)
+	{
+		clu_err(ret, "Encoding the output");
+		return ret;
+	}
+	ret = clu_write_der_blob(path, format, label, der, len);
+	free(buf);
+	return ret;
+}
+
+int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	return mbedtls_x509write_crt_der((mbedtls_x509write_cert*)crt, buf, size,
+									 mbedtls_ctr_drbg_random, &rng->ctr_drbg);
 }
