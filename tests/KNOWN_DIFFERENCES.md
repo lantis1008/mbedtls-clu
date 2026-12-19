@@ -123,8 +123,8 @@ place to record the next one found.
   self-signed certificate" workflow in `req` — use `ca` to turn a CSR into
   a certificate instead (see `tests/cases/ca/`).
 - **`req -x509`'s config-driven `extendedKeyUsage` is parsed but never
-  applied.** `parse_config_file` reads the `extendedKeyUsage` tag into
-  `req_params.extended_key_usage` and `req.c` checks it against `NULL` (to
+  applied.** `req.c` reads the `extendedKeyUsage` key into
+  `ext_extended_key_usage` and checks it against `NULL` (to
   decide whether to enter the extension-writing block at all), but never
   actually calls anything to write it into the certificate. `ca.c` **does**
   apply `extendedKeyUsage` correctly when signing — this gap is isolated to

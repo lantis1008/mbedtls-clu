@@ -160,6 +160,18 @@ int clu_conf_has_section(const clu_conf* conf, const char* section)
 	return 0;
 }
 
+const char* clu_conf_get_section(const clu_conf* conf, const char* section, const char* key)
+{
+	const char* name = clu_conf_get(conf, section, key);
+
+	if(name != NULL && !clu_conf_has_section(conf, name))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING, "[ %s ] not found in config file\n", name);
+		return NULL;
+	}
+	return name;
+}
+
 static int is_name_char(char c)
 {
 	return isalnum((unsigned char)c) || c == '_';

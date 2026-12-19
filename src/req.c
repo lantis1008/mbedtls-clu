@@ -30,6 +30,10 @@
 #include "req.h"
 #include "genpkey.h"
 
+/* Output mode: a CSR, or a certificate with -x509 */
+#define REQ_TYPE_CSR            0
+#define REQ_TYPE_CRT            1
+
 #define DFL_FILENAME            "keyfile.key"
 #define DFL_PASSWORD            NULL
 #define DFL_DEBUG_LEVEL         0
@@ -224,8 +228,18 @@ int req_main(int argc, char** argv, int argi)
 	
 	int version = DFL_VERSION;
 	
-	conf_req_csr_parameters req_params;
-	initialise_conf_req_csr_parameters(&req_params);
+	clu_conf* conf = NULL;
+	const char* dn_section = NULL;
+	const char* ext_section = NULL;
+	const char* conf_default_keyfile = NULL;
+	const char* conf_default_md = NULL;
+	const char* dn_commonname = NULL;
+	const char* ext_basic_constraints = NULL;
+	const char* ext_subject_key_identifier = NULL;
+	const char* ext_authority_key_identifier = NULL;
+	const char* ext_key_usage = NULL;
+	const char* ext_extended_key_usage = NULL;
+	const char* ext_ns_cert_type = NULL;
 	
     /*
      * Set to sane values
@@ -331,54 +345,59 @@ int req_main(int argc, char** argv, int argi)
 	
 	conffile = clu_resolve_config(conffilein);
 	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Parsing the config file...");
-	if((ret = parse_config_file(conffile, REQ_TYPE_CSR, (void*)(&req_params))) != 0)
+	if(conffile != NULL && (conf = clu_conf_load(conffile)) == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  parse_config_file returned %d", ret);
-        goto exit;
+		goto exit;
 	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_bits %s\n", req_params.default_bits);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_keyfile %s\n", req_params.default_keyfile);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", req_params.default_md);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: distinguished_name %s\n", req_params.distinguished_name_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", req_params.x509_extensions_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_country %s\n", req_params.default_country);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_state %s\n", req_params.default_state);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_locality %s\n", req_params.default_locality);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_org %s\n", req_params.default_org);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_orgunit %s\n", req_params.default_orgunit);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_commonname %s\n", req_params.default_commonname);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_email %s\n", req_params.default_email);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_serial %s\n", req_params.default_serial);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: subject_key_identifier %s\n", req_params.subject_key_identifier);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: authority_key_identifier %s\n", req_params.authority_key_identifier);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: basic_contraints %s\n", req_params.basic_contraints);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: key_usage %s\n", req_params.key_usage);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: ns_cert_type %s\n", req_params.ns_cert_type);
+	if(conf != NULL && !clu_conf_has_section(conf, "req"))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ req ] not found in config file\n");
+	}
+	conf_default_keyfile = clu_conf_get(conf, "req", "default_keyfile");
+	conf_default_md = clu_conf_get(conf, "req", "default_md");
+	dn_section = clu_conf_get_section(conf, "req", "distinguished_name");
+	ext_section = clu_conf_get_section(conf, "req", "x509_extensions");
+	if(dn_section != NULL)
+	{
+		dn_commonname = clu_conf_get_in(conf, dn_section, "commonName_default");
+	}
+	if(ext_section != NULL)
+	{
+		ext_basic_constraints = clu_conf_get_in(conf, ext_section, "basicConstraints");
+		ext_subject_key_identifier = clu_conf_get_in(conf, ext_section, "subjectKeyIdentifier");
+		ext_authority_key_identifier = clu_conf_get_in(conf, ext_section, "authorityKeyIdentifier");
+		ext_key_usage = clu_conf_get_in(conf, ext_section, "keyUsage");
+		ext_extended_key_usage = clu_conf_get_in(conf, ext_section, "extendedKeyUsage");
+		ext_ns_cert_type = clu_conf_get_in(conf, ext_section, "nsCertType");
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_keyfile %s\n", conf_default_keyfile);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", conf_default_md);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: distinguished_name %s\n", dn_section);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", ext_section);
 	
 	// Set the keyfile
 	// -newkey supplies the key later
-	if(key_filein == NULL && !newkey && req_params.default_keyfile == NULL)
+	if(key_filein == NULL && !newkey && conf_default_keyfile == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No key: use -key, or set default_keyfile in the config\n");
 		goto exit;
 	}
-	else if(key_filein == NULL && !newkey && req_params.default_keyfile != NULL)
+	else if(key_filein == NULL && !newkey && conf_default_keyfile != NULL)
 	{
 		// Config file had a value, use it
-		key_filein = req_params.default_keyfile;
+		key_filein = conf_default_keyfile;
 	}
 	
 	// Set the md
-	if(md_alg_in == NULL && req_params.default_md == NULL)
+	if(md_alg_in == NULL && conf_default_md == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No digest: use e.g. -sha256, or set default_md in the config\n");
 		goto exit;
 	}
-	else if(md_alg_in == NULL && req_params.default_md != NULL)
+	else if(md_alg_in == NULL && conf_default_md != NULL)
 	{
 		// Config file had a value, use it
-		md_alg_in = req_params.default_md;
+		md_alg_in = conf_default_md;
 	}
 	// Now check md is valid
 	if(md_alg_in != NULL)
@@ -399,38 +418,32 @@ int req_main(int argc, char** argv, int argi)
 	}
 	
 	// Set subject_name
-	if(subject_name == NULL && req_params.default_commonname == NULL)
+	if(subject_name == NULL && dn_commonname == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No subject: use -subj, or set commonName_default in the config\n");
 		goto exit;
 	}
-	else if(subject_name == NULL && req_params.default_commonname != NULL)
+	else if(subject_name == NULL && dn_commonname != NULL)
 	{
 		// Config file had some values, let's string them together
-		subject_name = clu_strcat(2,"CN=",req_params.default_commonname);
-		if(req_params.default_email != NULL)
+		static const char* const dn_defaults[][2] = {
+			{ "emailAddress_default", "emailAddress" },
+			{ "0.organizationName_default", "O" },
+			{ "organizationalUnitName_default", "OU" },
+			{ "localityName_default", "L" },
+			{ "stateOrProvinceName_default", "ST" },
+			{ "countryName_default", "C" },
+		};
+		subject_name = clu_strcat(2,"CN=",dn_commonname);
+		for(size_t i = 0; i < sizeof(dn_defaults) / sizeof(dn_defaults[0]); i++)
 		{
-			clu_strappend(&subject_name, ",emailAddress=", req_params.default_email);
-		}
-		if(req_params.default_org != NULL)
-		{
-			clu_strappend(&subject_name, ",O=", req_params.default_org);
-		}
-		if(req_params.default_orgunit != NULL)
-		{
-			clu_strappend(&subject_name, ",OU=", req_params.default_orgunit);
-		}
-		if(req_params.default_locality != NULL)
-		{
-			clu_strappend(&subject_name, ",L=", req_params.default_locality);
-		}
-		if(req_params.default_state != NULL)
-		{
-			clu_strappend(&subject_name, ",ST=", req_params.default_state);
-		}
-		if(req_params.default_country != NULL)
-		{
-			clu_strappend(&subject_name, ",C=", req_params.default_country);
+			const char* value = clu_conf_get_in(conf, dn_section, dn_defaults[i][0]);
+			if(value != NULL)
+			{
+				char* rdn = clu_strcat(3, ",", dn_defaults[i][1], "=");
+				clu_strappend(&subject_name, rdn, value);
+				free(rdn);
+			}
 		}
 	}
 	
@@ -665,11 +678,6 @@ int req_main(int argc, char** argv, int argi)
 			// CLI input
 			serialval = serialin;
 		}
-		/*else if(req_params.default_serial != NULL)
-		{
-			// Config input -- maybe we don't want this in x509 mode?
-			serialval = req_params.default_serial;
-		}*/
 		else
 		{
 			//serialval = xstrdup(DFL_SERIAL);
@@ -753,12 +761,12 @@ int req_main(int argc, char** argv, int argi)
 
 		// Check if version must be promoted
 		if(version == MBEDTLS_X509_CRT_VERSION_1 && (
-			req_params.authority_key_identifier != NULL ||
-			req_params.subject_key_identifier != NULL ||
-			req_params.key_usage != NULL ||
-			req_params.basic_contraints != NULL ||
-			req_params.extended_key_usage != NULL ||
-			req_params.ns_cert_type != NULL
+			ext_authority_key_identifier != NULL ||
+			ext_subject_key_identifier != NULL ||
+			ext_key_usage != NULL ||
+			ext_basic_constraints != NULL ||
+			ext_extended_key_usage != NULL ||
+			ext_ns_cert_type != NULL
 			)
 		)
 		{
@@ -824,7 +832,7 @@ int req_main(int argc, char** argv, int argi)
 		{
 			unsigned int key_usage = 0;
 			char ns_cert_type = 0;
-			if(req_params.basic_contraints != NULL)
+			if(ext_basic_constraints != NULL)
 			{
 				// Config input
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Basic Constraints extension ...");
@@ -832,7 +840,7 @@ int req_main(int argc, char** argv, int argi)
 				
 				int is_ca = 1;
 				int max_pathlen = -1;
-				char* line = req_params.basic_contraints;
+				const char* line = ext_basic_constraints;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -878,10 +886,10 @@ int req_main(int argc, char** argv, int argi)
 			}
 			
 #if defined(MBEDTLS_SHA1_C)
-			if(req_params.subject_key_identifier != NULL)
+			if(ext_subject_key_identifier != NULL)
 			{
 				int setExt = 1; // for req, ca, x509 this should be the default anyway
-				char* line = req_params.subject_key_identifier;
+				const char* line = ext_subject_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -920,10 +928,10 @@ int req_main(int argc, char** argv, int argi)
 				}
 			}
 			
-			if(req_params.authority_key_identifier != NULL)
+			if(ext_authority_key_identifier != NULL)
 			{
 				int setExt = 0; // for req, ca, x509 this should be the default for self-signed
-				char* line = req_params.authority_key_identifier;
+				const char* line = ext_authority_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -968,9 +976,9 @@ int req_main(int argc, char** argv, int argi)
 			}
 			
 #endif
-			if(req_params.key_usage != NULL)
+			if(ext_key_usage != NULL)
 			{
-				char* line = req_params.key_usage;
+				const char* line = ext_key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1025,9 +1033,9 @@ int req_main(int argc, char** argv, int argi)
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 			}
 			
-			if(req_params.ns_cert_type != NULL)
+			if(ext_ns_cert_type != NULL)
 			{
-				char* line = req_params.ns_cert_type;
+				const char* line = ext_ns_cert_type;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1111,6 +1119,7 @@ exit:
     mbedtls_pk_free(&key);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
+    clu_conf_free(conf);
 
     return exit_code;
 }

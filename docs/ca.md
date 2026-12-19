@@ -48,8 +48,9 @@ and **`-revoke`**.
   `certreq`) and `-out`. Signs it into a certificate using `-keyfile`/
   `-cert`, applying the config's `x509_extensions` section (plus
   `-extfile`, if given), and appends an entry to the database.
-- **`-gencrl`**: requires `-out`. Generates a CRL covering all revoked
-  entries in the database, applying the config's `crl_extensions` section.
+- **`-gencrl`**: generates a v2 CRL covering all revoked entries in the
+  database, with an authorityKeyIdentifier. The config's `crl_extensions`
+  section is not read.
 - **`-revoke <cert>`**: marks the given certificate's database entry as
   revoked (`R`). Does not take `-out`.
 
@@ -106,15 +107,12 @@ Full details in
 - **`-crl_reason` is unimplemented.** It's listed in the usage text but
   never registered in the argument parser, so passing it is a usage error;
   revocation reason codes are never written to CRLs.
-- **`policy` is parsed but never enforced.** The config's `policy` tag and
-  its section's `countryName`/`stateOrProvinceName`/etc. rules
-  (`match`/`supplied`/`optional`) are located and read, but only ever
-  logged at debug level — nothing compares them against the CSR's subject.
+- **`policy` is not enforced.** The config's `policy` key and its
+  section's `match`/`supplied`/`optional` rules are not read, so nothing
+  checks them against the CSR's subject.
   In practice, `ca` copies the CSR's subject through unchanged regardless
   of the configured policy. `-name`/`-section`/`-policy` as *command-line*
   flags are unconditionally rejected — config is the only way to select a
   `[ca]` section, and even then the policy section is inert. See
   [config-files.md](config-files.md).
-- **No `$dir`-style variable expansion** in config values — every path in
-  `[CA_default]` must be written out literally.
 - **No private-key passphrase/encryption support.**

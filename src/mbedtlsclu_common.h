@@ -59,6 +59,7 @@
 #include <unistd.h>
 
 #include "util.h"
+#include "clu_conf.h"
 
 #ifdef OPENSSL_ENV_CONF_COMPAT
 /*
@@ -72,10 +73,6 @@
 #define FORMAT_PEM              0
 #define FORMAT_DER              1
 
-#define REQ_TYPE_CSR			0
-#define REQ_TYPE_CRT			1
-#define REQ_TYPE_EXTFILE		2
-#define REQ_TYPE_UNSPEC			-1
 
 extern int log_level;
 /* Diagnostics go to stderr so they never mix with real output */
@@ -96,74 +93,6 @@ void clu_rng_init(clu_rng* rng);
 /* Seed the DRBG from the entropy pool. Logs and returns the error on failure */
 int clu_rng_seed(clu_rng* rng, const char* pers);
 void clu_rng_free(clu_rng* rng);
-
-typedef struct conf_req_csr_parameters {
-	char* default_bits;
-	char* default_keyfile;
-	char* default_md;
-	char* distinguished_name_tag;
-	char* x509_extensions_tag;
-	
-	char* default_country;
-	char* default_state;
-	char* default_locality;
-	char* default_org;
-	char* default_orgunit;
-	char* default_commonname;
-	char* default_email;
-	char* default_serial;
-	
-	char* subject_key_identifier;
-	char* authority_key_identifier;
-	char* basic_contraints;
-	char* key_usage;
-	char* extended_key_usage;
-	char* ns_cert_type;
-}
-conf_req_csr_parameters;
-
-typedef struct conf_req_crt_parameters {
-	char* default_ca_tag;
-	char* x509_extensions_tag;
-	char* crl_extensions_tag;
-	char* policy_tag;
-	
-	char* pki_dir;
-	char* certs_dir;
-	char* crl_dir;
-	char* database;
-	char* new_certs_dir;
-	
-	char* certificate;
-	char* serial;
-	char* crl;
-	char* private_key;
-	
-	char* default_days;
-	char* default_crl_days;
-	char* default_md;
-	
-	char* preserve;
-	char* unique_subject;
-	
-	char* policy_country;
-	char* policy_state;
-	char* policy_locality;
-	char* policy_org;
-	char* policy_orgunit;
-	char* policy_commonname;
-	char* policy_email;
-	
-	char* subject_key_identifier;
-	char* authority_key_identifier;
-	char* basic_contraints;
-	char* key_usage;
-	char* extended_key_usage;
-	char* ns_cert_type;
-	
-	char* crl_authority_key_identifier;
-}
-conf_req_crt_parameters;
 
 typedef struct ca_db_entry {
 	char* status;
@@ -190,14 +119,9 @@ int print_hex_text(char* s, int skip);
 /* Prints an MPI in Hex format */
 int print_mpi_hex_text(mbedtls_mpi* X, char* heading);
 
-/* Sets the default values of the structs */
-void initialise_conf_req_csr_parameters(conf_req_csr_parameters* X);
-void initialise_conf_req_crt_parameters(conf_req_crt_parameters* X);
-
 /* Config parsing functions */
 /* Config file to use: -config, else $MBEDTLS_CONF, else $OPENSSL_CONF (if compat). NULL if none */
 const char* clu_resolve_config(const char* cli_conf);
-int parse_config_file(const char* conffile, int reqtype, void* void_params);
 
 int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b);
 

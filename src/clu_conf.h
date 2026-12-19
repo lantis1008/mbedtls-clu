@@ -34,5 +34,7 @@ const char* clu_conf_get(const clu_conf* conf, const char* section, const char* 
 const char* clu_conf_get_in(const clu_conf* conf, const char* section, const char* key);
 /* Non-zero if the file has a [section] header (or keys) for section */
 int clu_conf_has_section(const clu_conf* conf, const char* section);
+/* clu_conf_get for a key naming another section. Warns and returns NULL if that section is missing */
+const char* clu_conf_get_section(const clu_conf* conf, const char* section, const char* key);
 
 #endif

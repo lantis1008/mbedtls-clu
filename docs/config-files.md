@@ -8,17 +8,27 @@ flags OpenSSL offers as alternatives.
 
 ## Format
 
-INI-style `[section]` / `tag = value` text, parsed by
-`read_config_file`/`locate_tag`/`locate_value` in `mbedtlsclu_common.c`.
-Two things differ from real OpenSSL's config parser worth knowing up front:
+INI-style `[section]` / `tag = value` text, parsed by `clu_conf.c` with
+the same syntax as OpenSSL's own parser:
 
-- **No `$dir`-style variable expansion.** OpenSSL's config format lets you
-  write `new_certs_dir = $dir/newcerts` and have `$dir` substituted from
-  the `dir` tag. mbedtls-clu's parser takes values verbatim — every path
-  must be written out in full (see `tests/fixtures/conf/ca.cnf` for a
-  config written this way).
-- Values may be wrapped in double quotes (as EasyRSA's `expand_ssl_config()`
-  sometimes emits); surrounding quotes are stripped.
+- `#` starts a comment, except inside quotes or escaped as `\#`.
+- Values may be wrapped in `"…"` or `'…'` (as EasyRSA's
+  `expand_ssl_config()` sometimes emits); the quotes are stripped.
+  `\n`, `\t`, `\r` and `\b` are escapes, and `\` at the end of a line
+  continues it onto the next.
+- Leading whitespace is ignored, so headers and keys may be indented.
+- `$var` or `${var}` is replaced by `var` from the same section, else from
+  the default section (the keys before the first header). `$section::var`
+  reads another section and `$ENV::var` an environment variable. So
+  `database = $dir/index.txt` works as in `openssl.cnf`.
+- If a key appears twice the last wins, and a repeated `[section]` is
+  merged into one.
+- A key missing from `[req]` or the CA section is taken from the default
+  section, as in OpenSSL. Keys in the DN defaults and extensions sections
+  are not.
+- A line without `=`, or a variable with no value, is an error that names
+  the line, as in OpenSSL. `.include` is not supported: it is warned about
+  and skipped.
 
 ## `MBEDTLS_CONF` / `OPENSSL_CONF` environment variables
 
@@ -35,7 +45,7 @@ honored as a fallback — `MBEDTLS_CONF` wins if both are set. Command-line
 distinguished_name = req_distinguished_name   # tag naming the DN defaults section
 x509_extensions     = v3_ext                  # tag naming the extensions section (only under -x509)
 default_md           = sha256                 # digest, if no -<digest> flag given on the CLI
-default_bits          = 2048                  # (parsed; see req.md for current effect)
+default_bits          = 2048                  # not read
 default_keyfile        = key.pem              # (parsed; see req.md for current effect)
 ```
 
@@ -77,10 +87,10 @@ equivalent tag correctly when signing.
 default_ca = CA_default
 
 [CA_default]
-dir             = .                 # parsed but not otherwise used (no $dir expansion)
-certs           = ./certs           # parsed; not read back by any current code path
-crl_dir         = ./crl             # parsed; not read back by any current code path
-new_certs_dir   = ./newcerts        # parsed; not read back by any current code path
+dir             = .                 # for $dir in the paths below
+certs           = $dir/certs        # not read
+crl_dir         = $dir/crl          # not read
+new_certs_dir   = $dir/newcerts     # not read
 database        = ./index.txt       # the flat-file cert database (index.txt-equivalent)
 serial          = ./serial          # next-serial-number file
 certificate     = ./ca.cert.pem     # (informational; CA cert is actually supplied via -cert)
@@ -89,17 +99,15 @@ crl             = ./ca.crl.pem      # (informational; CRL output is via -out)
 default_days    = 365               # cert validity, if -days/-startdate/-enddate not given
 default_crl_days = 30               # CRL validity, if -crl_days not given
 default_md      = sha256            # digest, if -md not given
-preserve        = no                # parsed; no current effect
-unique_subject  = yes               # parsed; no current effect
-policy          = policy_any        # parsed and located, but never enforced (see note below)
+preserve        = no                # not read
+unique_subject  = yes               # not read
+policy          = policy_any        # not read (see note below)
 x509_extensions = usr_cert          # tag naming the extensions section applied to signed certs
-crl_extensions  = crl_ext           # tag naming the extensions section applied to generated CRLs
+crl_extensions  = crl_ext           # not read; CRLs always carry authorityKeyIdentifier
 ```
 
-> **`policy` is not enforced.** mbedtls-clu locates the named policy section
-> and reads its `countryName`/`stateOrProvinceName`/.../`emailAddress`
-> values, but only ever logs them at debug level — there is no code path
-> that actually compares the CSR's subject fields against the policy's
+> **`policy` is not enforced.** mbedtls-clu does not read the policy
+> section, so the CSR's subject is never checked against its
 > `match`/`supplied`/`optional` rules. In practice, `ca` copies the CSR's
 > subject through unchanged regardless of what `policy` says. `-name`,
 > `-section`, and `-policy` as *command-line* flags are unconditionally
@@ -111,10 +119,11 @@ crl_extensions  = crl_ext           # tag naming the extensions section applied 
 Same tag set as `req`'s `[v3_ext]` above
 (`subjectKeyIdentifier`/`authorityKeyIdentifier`/`basicConstraints`/
 `keyUsage`/`extendedKeyUsage`/`nsCertType`), plus `-extfile <file>` on the
-command line can supply an additional standalone extensions file parsed the
-same way (`ca -extfile ext.cnf` — a file containing just an extensions-style
-`tag = value` block, no `[section]` header needed since the whole file is
-read as one block). Note `-extfile` is accepted by the argument parser but
+command line can supply an additional standalone extensions file
+(`ca -extfile ext.cnf`). As in OpenSSL, its extensions are read from the
+section named by an `extensions` key at the top of the file, or else from
+the keys before any `[section]` header. Unlike OpenSSL, they are merged
+over the config's `x509_extensions` section rather than replacing it. Note `-extfile` is accepted by the argument parser but
 is **not listed in `ca -help`'s own usage text** — a real gap between the
 tool's self-documentation and its behavior.
 

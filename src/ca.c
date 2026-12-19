@@ -140,7 +140,7 @@ static int db_date_expired(const char* date)
 	return strcmp(now, digits) > 0;
 }
 
-int write_database_attr_old_new(char* databasefile, ca_db* ca_database)
+int write_database_attr_old_new(const char* databasefile, ca_db* ca_database)
 {
 	int ret = 0;
 	FILE* fout = NULL;
@@ -170,7 +170,7 @@ int write_database_attr_old_new(char* databasefile, ca_db* ca_database)
 	return ret;
 }
 
-int write_database_old_new(char* databasefile, ca_db* ca_database, unsigned long database_len, int write_attr)
+int write_database_old_new(const char* databasefile, ca_db* ca_database, unsigned long database_len, int write_attr)
 {
 	int ret = 0;
 	FILE* fout = NULL;
@@ -228,6 +228,19 @@ static int crl_der(void* crl, unsigned char* buf, size_t size, clu_rng* rng)
 
 //int main(int argc, char** argv)
 /* Options openssl has that we deliberately don't: the config file covers them */
+/* An extension value: -extfile first, then the config's x509_extensions section */
+static const char* ca_ext_value(const clu_conf* conf, const char* section, const clu_conf* extconf,
+	const char* extfile_section, const char* key)
+{
+	const char* value = clu_conf_get_in(extconf, extfile_section, key);
+
+	if(value == NULL && section != NULL)
+	{
+		value = clu_conf_get_in(conf, section, key);
+	}
+	return value;
+}
+
 static int opt_unsupported(void* ctx, const char* name, const char* value)
 {
 	(void)ctx;
@@ -281,8 +294,24 @@ int ca_main(int argc, char** argv, int argi)
 	char time_notbefore[256];
 	char time_notafter[256];
 	
-	conf_req_crt_parameters ca_params;
-	initialise_conf_req_crt_parameters(&ca_params);
+	clu_conf* conf = NULL;
+	clu_conf* extconf = NULL;
+	const char* ca_section = NULL;
+	const char* ext_section = NULL;
+	const char* extfile_section = NULL;
+	const char* conf_private_key = NULL;
+	const char* conf_certificate = NULL;
+	const char* conf_default_md = NULL;
+	const char* conf_database = NULL;
+	const char* conf_serial = NULL;
+	const char* conf_default_days = NULL;
+	const char* conf_default_crl_days = NULL;
+	const char* ext_basic_constraints = NULL;
+	const char* ext_subject_key_identifier = NULL;
+	const char* ext_authority_key_identifier = NULL;
+	const char* ext_key_usage = NULL;
+	const char* ext_extended_key_usage = NULL;
+	const char* ext_ns_cert_type = NULL;
 	
 	ca_db ca_database;
 	unsigned long ca_database_count = 0;
@@ -385,89 +414,84 @@ int ca_main(int argc, char** argv, int argi)
 	
 	conffile = clu_resolve_config(conffilein);
 	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Parsing the config file...");
-	if((ret = parse_config_file(conffile, REQ_TYPE_CRT, (void*)(&ca_params))) != 0)
+	if(conffile != NULL && (conf = clu_conf_load(conffile)) == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  parse_config_file returned %d", ret);
 		goto exit;
 	}
-	if(extfile_in != NULL)
+	if(extfile_in != NULL && (extconf = clu_conf_load(extfile_in)) == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Parsing the x509 ext file...");
-		if((ret = parse_config_file(extfile_in, REQ_TYPE_EXTFILE, (void*)(&ca_params))) != 0)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  parse_config_file returned %d", ret);
-			goto exit;
-		}
+		goto exit;
 	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_ca_tag %s\n", ca_params.default_ca_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions_tag %s\n", ca_params.x509_extensions_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: crl_extensions_tag %s\n", ca_params.crl_extensions_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_tag %s\n", ca_params.policy_tag);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: pki_dir %s\n", ca_params.pki_dir);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: certs_dir %s\n", ca_params.certs_dir);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: crl_dir %s\n", ca_params.crl_dir);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: database %s\n", ca_params.database);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: new_certs_dir %s\n", ca_params.new_certs_dir);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: certificate %s\n", ca_params.certificate);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: serial %s\n", ca_params.serial);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: crl %s\n", ca_params.crl);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: private_key %s\n", ca_params.private_key);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_days %s\n", ca_params.default_days);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_crl_days %s\n", ca_params.default_crl_days);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", ca_params.default_md);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: preserve %s\n", ca_params.preserve);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: unique_subject %s\n", ca_params.unique_subject);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_country %s\n", ca_params.policy_country);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_state %s\n", ca_params.policy_state);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_locality %s\n", ca_params.policy_locality);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_org %s\n", ca_params.policy_org);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_orgunit %s\n", ca_params.policy_orgunit);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_commonname %s\n", ca_params.policy_commonname);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: policy_email %s\n", ca_params.policy_email);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: subject_key_identifier %s\n", ca_params.subject_key_identifier);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: authority_key_identifier %s\n", ca_params.authority_key_identifier);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: basic_contraints %s\n", ca_params.basic_contraints);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: key_usage %s\n", ca_params.key_usage);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: extended_key_usage %s\n", ca_params.extended_key_usage);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: ns_cert_type %s\n", ca_params.ns_cert_type);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: crl_authority_key_identifier %s\n", ca_params.crl_authority_key_identifier);
+	if(conf != NULL && !clu_conf_has_section(conf, "ca"))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ ca ] not found in config file\n");
+	}
+	ca_section = clu_conf_get_section(conf, "ca", "default_ca");
+	if(ca_section != NULL)
+	{
+		conf_private_key = clu_conf_get(conf, ca_section, "private_key");
+		conf_certificate = clu_conf_get(conf, ca_section, "certificate");
+		conf_default_md = clu_conf_get(conf, ca_section, "default_md");
+		conf_database = clu_conf_get(conf, ca_section, "database");
+		conf_serial = clu_conf_get(conf, ca_section, "serial");
+		conf_default_days = clu_conf_get(conf, ca_section, "default_days");
+		conf_default_crl_days = clu_conf_get(conf, ca_section, "default_crl_days");
+		ext_section = clu_conf_get_section(conf, ca_section, "x509_extensions");
+	}
+	/* As openssl: -extfile uses the section named by "extensions", else its default section */
+	extfile_section = clu_conf_get_in(extconf, NULL, "extensions");
+	ext_basic_constraints = ca_ext_value(conf, ext_section, extconf, extfile_section, "basicConstraints");
+	ext_subject_key_identifier = ca_ext_value(conf, ext_section, extconf, extfile_section, "subjectKeyIdentifier");
+	ext_authority_key_identifier = ca_ext_value(conf, ext_section, extconf, extfile_section, "authorityKeyIdentifier");
+	ext_key_usage = ca_ext_value(conf, ext_section, extconf, extfile_section, "keyUsage");
+	ext_extended_key_usage = ca_ext_value(conf, ext_section, extconf, extfile_section, "extendedKeyUsage");
+	ext_ns_cert_type = ca_ext_value(conf, ext_section, extconf, extfile_section, "nsCertType");
+
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_ca %s\n", ca_section);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", ext_section);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: database %s\n", conf_database);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: serial %s\n", conf_serial);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: certificate %s\n", conf_certificate);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: private_key %s\n", conf_private_key);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_days %s\n", conf_default_days);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_crl_days %s\n", conf_default_crl_days);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", conf_default_md);
 	
 	
 	// Set the CA keyfile
-	if(key_filein == NULL && ca_params.private_key == NULL)
+	if(key_filein == NULL && conf_private_key == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No CA key: use -keyfile, or set private_key in the config\n");
 		goto exit;
 	}
-	else if(key_filein == NULL && ca_params.private_key != NULL)
+	else if(key_filein == NULL && conf_private_key != NULL)
 	{
 		// Config file had a value, use it
-		key_filein = ca_params.private_key;
+		key_filein = conf_private_key;
 	}
 	
 	// Set the CA certfile
-	if(cacrt_filein == NULL && ca_params.certificate == NULL)
+	if(cacrt_filein == NULL && conf_certificate == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No CA certificate: use -cert, or set certificate in the config\n");
 		goto exit;
 	}
-	else if(cacrt_filein == NULL && ca_params.certificate != NULL)
+	else if(cacrt_filein == NULL && conf_certificate != NULL)
 	{
 		// Config file had a value, use it
-		cacrt_filein = ca_params.certificate;
+		cacrt_filein = conf_certificate;
 	}
 	
 	// Set the md
-	if(md_alg_in == NULL && ca_params.default_md == NULL)
+	if(md_alg_in == NULL && conf_default_md == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: No digest: use -md, or set default_md in the config\n");
 		goto exit;
 	}
-	else if(md_alg_in == NULL && ca_params.default_md != NULL)
+	else if(md_alg_in == NULL && conf_default_md != NULL)
 	{
 		// Config file had a value, use it
-		md_alg_in = ca_params.default_md;
+		md_alg_in = conf_default_md;
 	}
 	// Now check md is valid
 	if(md_alg_in != NULL)
@@ -494,19 +518,19 @@ int ca_main(int argc, char** argv, int argi)
 	/*
      * -1. Read the database
      */
-	if(ca_params.database != NULL)
+	if(conf_database != NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Reading the CA database...");
-		char* databaseattr = clu_strcat(2,ca_params.database,".attr");
+		char* databaseattr = clu_strcat(2,conf_database,".attr");
 		char** filecontents = NULL;
 		ca_database_count = 0;
 		
 		// Read the database
-		filecontents = clu_read_lines(ca_params.database, &ca_database_count);
+		filecontents = clu_read_lines(conf_database, &ca_database_count);
 		
 		if(filecontents == NULL)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database file %s could not be read\n",ca_params.database);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Database file %s could not be read\n",conf_database);
 			goto exit;
 		}
 		
@@ -674,7 +698,7 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.1. Writing the updated database
 		 */
-		if((ret = write_database_old_new(ca_params.database, &ca_database, ca_database_count, 0)) != 0)
+		if((ret = write_database_old_new(conf_database, &ca_database, ca_database_count, 0)) != 0)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not write database\n\n");
 			goto exit;
@@ -707,10 +731,10 @@ int ca_main(int argc, char** argv, int argi)
 			// cli input
 			days = atoi(crldays_in);
 		}
-		else if(ca_params.default_crl_days != NULL)
+		else if(conf_default_crl_days != NULL)
 		{
 			// conf input
-			days = atoi(ca_params.default_crl_days);
+			days = atoi(conf_default_crl_days);
 		}
 		else
 		{
@@ -852,15 +876,15 @@ int ca_main(int argc, char** argv, int argi)
 		fflush(stdout);
 		
 		// Read the serial from the PKI or set it randomly
-		if(ca_params.serial != NULL)
+		if(conf_serial != NULL)
 		{
 			char** filecontents = NULL;
 			unsigned long lines_read = 0;
-			filecontents = clu_read_lines(ca_params.serial, &lines_read);
+			filecontents = clu_read_lines(conf_serial, &lines_read);
 			
 			if(filecontents == NULL)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Serial file %s could not be read\n",ca_params.serial);
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_read_lines Serial file %s could not be read\n",conf_serial);
 				goto exit;
 			}
 			
@@ -1101,10 +1125,10 @@ int ca_main(int argc, char** argv, int argi)
 			// CLI input
 			days = atoi(daysin);
 		}
-		else if(ca_params.default_days != NULL)
+		else if(conf_default_days != NULL)
 		{
 			// Conf input
-			days = atoi(ca_params.default_days);
+			days = atoi(conf_default_days);
 		}
 		else
 		{
@@ -1147,7 +1171,7 @@ int ca_main(int argc, char** argv, int argi)
 		{
 			unsigned int key_usage = 0;
 			unsigned int ns_cert_type = 0;
-			if(ca_params.basic_contraints != NULL)
+			if(ext_basic_constraints != NULL)
 			{
 				// Config input
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Adding the Basic Constraints extension ...");
@@ -1155,7 +1179,7 @@ int ca_main(int argc, char** argv, int argi)
 				
 				int is_ca = 1;
 				int max_pathlen = -1;
-				char* line = ca_params.basic_contraints;
+				const char* line = ext_basic_constraints;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1201,10 +1225,10 @@ int ca_main(int argc, char** argv, int argi)
 			}
 			
 #if defined(MBEDTLS_SHA1_C)
-			if(ca_params.subject_key_identifier != NULL)
+			if(ext_subject_key_identifier != NULL)
 			{
 				int setExt = 1; // for req, ca, x509 this should be the default anyway
-				char* line = ca_params.subject_key_identifier;
+				const char* line = ext_subject_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1243,10 +1267,10 @@ int ca_main(int argc, char** argv, int argi)
 				}
 			}
 			
-			if(ca_params.authority_key_identifier != NULL)
+			if(ext_authority_key_identifier != NULL)
 			{
 				int setExt = 0; // for req, ca, x509 this should be the default for self-signed
-				char* line = ca_params.authority_key_identifier;
+				const char* line = ext_authority_key_identifier;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1291,9 +1315,9 @@ int ca_main(int argc, char** argv, int argi)
 			}
 			
 #endif
-			if(ca_params.key_usage != NULL)
+			if(ext_key_usage != NULL)
 			{
-				char* line = ca_params.key_usage;
+				const char* line = ext_key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1348,9 +1372,9 @@ int ca_main(int argc, char** argv, int argi)
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 			}
 			
-			if(ca_params.extended_key_usage != NULL)
+			if(ext_extended_key_usage != NULL)
 			{
-				char* line = ca_params.extended_key_usage;
+				const char* line = ext_extended_key_usage;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1411,9 +1435,9 @@ int ca_main(int argc, char** argv, int argi)
 				mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 			}
 			
-			if(ca_params.ns_cert_type != NULL)
+			if(ext_ns_cert_type != NULL)
 			{
-				char* line = ca_params.ns_cert_type;
+				const char* line = ext_ns_cert_type;
 				unsigned long num_line_pieces;
 				char* separators = ",";
 				char** line_pieces = clu_split(line, separators, -1, &num_line_pieces);
@@ -1484,10 +1508,10 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.3. Writing the updated serial
 		 */
-		if(ca_params.serial != NULL)
+		if(conf_serial != NULL)
 		{
 			FILE* fout = NULL;
-			char* oldout = clu_strcat(2,ca_params.serial,".old");
+			char* oldout = clu_strcat(2,conf_serial,".old");
 			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"Serial read from file. Updating...\n");
 			// Write the current serial to the serial.old file
 			if((fout = fopen(oldout,"wb+")) == NULL)
@@ -1508,9 +1532,9 @@ int ca_main(int argc, char** argv, int argi)
 			mbedtls_mpi newserial;
 			mbedtls_mpi_init(&newserial);
 			mbedtls_mpi_add_int(&newserial, &serial, 1);
-			if((fout = fopen(ca_params.serial,"wb+")) == NULL)
+			if((fout = fopen(conf_serial,"wb+")) == NULL)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",ca_params.serial);
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",conf_serial);
 				goto exit;
 			}
 			if((ret = mbedtls_mpi_write_file(NULL, &newserial, 16, fout)) != 0)
@@ -1527,7 +1551,7 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.4. Writing the updated database
 		 */
-		if(ca_params.database != NULL)
+		if(conf_database != NULL)
 		{
 			// Add the new entry to the database and print the new file
 			ca_db_entry* tmp_ptr = realloc(ca_database.ca_database_entries, (ca_database_count + 1) * sizeof(ca_db_entry));
@@ -1554,7 +1578,7 @@ int ca_main(int argc, char** argv, int argi)
 			ca_database.ca_database_entries[ca_database_count - 1].dn = clu_strcat(2,"/",tmp_subject);
 			free(tmp_subject);
 
-			if((ret = write_database_old_new(ca_params.database, &ca_database, ca_database_count, 1)) != 0)
+			if((ret = write_database_old_new(conf_database, &ca_database, ca_database_count, 1)) != 0)
 			{
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not write database\n\n");
 				goto exit;
@@ -1576,6 +1600,8 @@ exit:
     mbedtls_mpi_free(&serial);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
+    clu_conf_free(conf);
+    clu_conf_free(extconf);
 
     return exit_code;
 }
