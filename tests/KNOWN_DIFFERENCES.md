@@ -119,14 +119,10 @@ place to record the next one found.
   while mbedtls-clu prints it to stdout and writes only the key or
   parameters to the file. The text printers write straight to stdout, so
   matching this needs them to take an output stream.
-- **`req -in <csr>` is display-only.** It parses the CSR and prints its
-  summary (subject, key size, signature algorithm) via
-  `mbedtls_x509_csr_info`, but is never fed into `-x509` conversion or any
-  other output-writing path — `-out`/`-outform` are silently ignored
-  whenever `-in` is used, and the command still reports exit 0 even though
-  nothing is written. There is no "convert an existing CSR into a
-  self-signed certificate" workflow in `req` — use `ca` to turn a CSR into
-  a certificate instead (see `tests/cases/ca/`).
+- **`req -in <csr> -x509` is not supported.** `-in` writes the request
+  back out as openssl does (`req/06`), but turning it into a self-signed
+  certificate is refused with an error; use `ca` instead. `-text` prints
+  mbedtls's summary, not openssl's layout.
 - **No default subjectKeyIdentifier/authorityKeyIdentifier.** OpenSSL 3
   adds both when the extension section doesn't mention them; mbedtls-clu
   writes only the extensions listed. The comparison tests (`ca/16`,

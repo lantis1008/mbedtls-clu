@@ -2,7 +2,7 @@
 
 Equivalent to `openssl req`. Generates a PKCS#10 CSR, or (with `-x509`) a
 self-signed certificate, from an existing or newly-generated private key.
-Also has a display-only mode for an existing CSR (`-in`).
+Also reads an existing CSR (`-in`) and writes it back out, as openssl does.
 
 ## Synopsis
 
@@ -16,7 +16,7 @@ mbedtls-clu req [options]
 |---|---|---|
 | `-help` | | Display usage summary |
 | `-config` | `infile` | Config file path (see [config-files.md](config-files.md)); command-line flags override config values |
-| `-in` | `infile` | **Display only** — parse and print an existing CSR's summary; see gap below |
+| `-in` | `infile` | Read an existing CSR and write it to `-out` (or stdout) in `-outform`, unless `-noout`; `-text` prints a summary. Needs no key, digest or subject |
 | `-new` | | New request (accepted; effectively always implied — see notes) |
 | `-x509` | | Output a self-signed X.509 certificate (v3 by default) instead of a CSR |
 | `-x509v1` | | Output a v1-format certificate; implies `-x509` |
@@ -63,8 +63,8 @@ tag reference in [config-files.md](config-files.md).
 - **CSR mode** (default): writes a PKCS#10 CSR to `-out` in the requested
   `-outform`.
 - **`-x509` mode**: writes a self-signed certificate to `-out` instead.
-- **`-in` mode**: prints the parsed CSR's summary (subject, key size,
-  signature algorithm) to stdout; nothing is written to `-out` (see gap).
+- **`-in` mode**: writes the CSR back out (to `-out` or stdout, in
+  `-outform`) unless `-noout`; `-text` also prints its summary.
 
 ## Examples
 
@@ -127,11 +127,9 @@ Full details and rationale in
 - **No digest default in practice.** Despite the usage text claiming
   SHA-256 is the default, there is no actual fallback if neither a
   `-<digest>` flag nor `[req] default_md` is set — `req` exits to usage.
-- **`-in <csr>` is display-only.** It prints the CSR's summary but is never
-  fed into `-x509` conversion or any output-writing path; `-out`/`-outform`
-  are silently ignored when `-in` is used (still exits 0). There is no
-  "convert an existing CSR to a self-signed cert" workflow in `req` — use
-  `ca` to turn a CSR into a certificate instead.
+- **`-in <csr> -x509` is refused.** There is no "convert an existing CSR
+  to a self-signed cert" workflow in `req`; use `ca` to turn a CSR into a
+  certificate instead.
 - **`-subj` slash-syntax**: a malformed segment (e.g. empty `//`, or a
   segment with no `type=`) is rejected outright rather than silently
   dropped-with-a-warning the way real OpenSSL handles it; and multi-backslash

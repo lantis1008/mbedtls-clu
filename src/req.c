@@ -188,71 +188,244 @@ static char* convert_openssl_subj_to_mbedtls_subj(const char* subj)
 	return out;
 }
 
+/* -in: show an existing request, and write it out unless -noout */
+static int req_show(const char* infile, int text, int noout, const char* outfile, int format)
+{
+	mbedtls_x509_csr csr;
+	int ret;
+
+	mbedtls_x509_csr_init(&csr);
+	if((ret = mbedtls_x509_csr_parse_file(&csr, infile)) != 0)
+	{
+		clu_err(ret, "Loading the certificate request");
+		goto exit;
+	}
+	if(text)
+	{
+		char info[10000];
+		if((ret = mbedtls_x509_csr_info(info, sizeof(info) - 1, "      ", &csr)) < 0)
+		{
+			clu_err(ret, "Printing the certificate request");
+			goto exit;
+		}
+		ret = 0;
+		printf("%s\n", info);
+		fflush(stdout);
+	}
+	if(!noout)
+	{
+		ret = clu_write_der_blob(outfile, format, "CERTIFICATE REQUEST", csr.raw.p, csr.raw.len);
+	}
+
+exit:
+	mbedtls_x509_csr_free(&csr);
+	return ret;
+}
+
+/* A subject string from the config's distinguished_name *_default values, or NULL */
+static char* req_subject_from_conf(const clu_conf* conf, const char* dn_section)
+{
+	static const char* const dn_defaults[][2] = {
+		{ "emailAddress_default", "emailAddress" },
+		{ "0.organizationName_default", "O" },
+		{ "organizationalUnitName_default", "OU" },
+		{ "localityName_default", "L" },
+		{ "stateOrProvinceName_default", "ST" },
+		{ "countryName_default", "C" },
+	};
+	const char* cn = (dn_section == NULL ? NULL : clu_conf_get_in(conf, dn_section, "commonName_default"));
+	char* subject;
+
+	if(cn == NULL)
+	{
+		return NULL;
+	}
+	subject = clu_strcat(2, "CN=", cn);
+	for(size_t i = 0; i < sizeof(dn_defaults) / sizeof(dn_defaults[0]); i++)
+	{
+		const char* value = clu_conf_get_in(conf, dn_section, dn_defaults[i][0]);
+		if(value != NULL)
+		{
+			char* rdn = clu_strcat(3, ",", dn_defaults[i][1], "=");
+			clu_strappend(&subject, rdn, value);
+			free(rdn);
+		}
+	}
+	return subject;
+}
+
+/* The digest named on the command line or in the config */
+static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
+{
+	char* upper;
+	const mbedtls_md_info_t* md_info;
+
+	if(name == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No digest: use e.g. -sha256, or set default_md in the config\n");
+		return -1;
+	}
+	upper = xstrdup(name);
+	clu_str_upper(upper);
+	md_info = mbedtls_md_info_from_string(upper);
+	free(upper);
+	if(md_info == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid digest: %s\n", name);
+		return -1;
+	}
+	*md_alg = mbedtls_md_get_type(md_info);
+	return 0;
+}
+
+/* -newkey: generate the key, write it to keyout and leave it in key */
+static int req_newkey(const char* spec, const char* keyout, mbedtls_pk_context* key, clu_rng* rng)
+{
+	const char* colon = strchr(spec, ':');
+	int bits;
+
+	if(colon == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey expects rsa:bits, got %s\n", spec);
+		return -1;
+	}
+	if((size_t)(colon - spec) != 3 || strncmp(spec, "rsa", 3) != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey algorithm: %.*s (only rsa:bits)\n", (int)(colon - spec), spec);
+		return -1;
+	}
+	bits = atoi(colon + 1);
+	if(bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, colon + 1);
+		return -1;
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Generating a %d bit RSA key ...\n", bits);
+	if(genpkey_generate(key, MBEDTLS_PK_RSA, bits, MBEDTLS_ECP_DP_NONE, rng) != 0)
+	{
+		return -1;
+	}
+	return genpkey_write_key(key, 0, FORMAT_PEM, keyout);
+}
+
+/* -x509: a self-signed certificate for subject and key */
+static int req_build_crt(mbedtls_x509write_cert* crt, mbedtls_pk_context* key, const char* subject,
+                         mbedtls_md_type_t md_alg, int version, const char* serialin, const char* daysin,
+                         const clu_ext_source* ext_src, mbedtls_mpi* serial, clu_rng* rng)
+{
+	char not_before[16];
+	char not_after[16];
+	int days = (daysin != NULL ? atoi(daysin) : DFL_DAYS);
+	time_t now = time(NULL);
+	struct tm tm;
+	int ret;
+
+	if(days <= 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -days must be greater than 0\n");
+		return -1;
+	}
+	if(serialin != NULL)
+	{
+		if((ret = mbedtls_mpi_read_string(serial, 10, serialin)) != 0)
+		{
+			clu_err(ret, "Reading -set_serial");
+			return ret;
+		}
+	}
+	else if((ret = mbedtls_mpi_fill_random(serial, 20, mbedtls_ctr_drbg_random, &rng->ctr_drbg)) != 0)
+	{
+		clu_err(ret, "Generating a serial");
+		return ret;
+	}
+
+	// Self-signed: the request's subject and key are the issuer's too
+	mbedtls_x509write_crt_set_subject_key(crt, key);
+	mbedtls_x509write_crt_set_issuer_key(crt, key);
+	if((ret = clu_x509write_crt_set_subject_name(crt, subject)) != 0 ||
+		(ret = clu_x509write_crt_set_issuer_name(crt, subject)) != 0)
+	{
+		clu_err(ret, "Setting the certificate names");
+		return ret;
+	}
+
+	// -x509v1 gives way to V3 if there are extensions to add
+	if(version == MBEDTLS_X509_CRT_VERSION_1 && clu_x509_has_extensions(ext_src))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Version promoted from 1 to 3 for the extensions\n");
+		version = MBEDTLS_X509_CRT_VERSION_3;
+	}
+	mbedtls_x509write_crt_set_version(crt, version);
+	mbedtls_x509write_crt_set_md_alg(crt, md_alg);
+	if((ret = mbedtls_x509write_crt_set_serial(crt, serial)) != 0)
+	{
+		clu_err(ret, "Setting the serial");
+		return ret;
+	}
+
+	tm = *gmtime(&now);
+	strftime(not_before, sizeof(not_before), "%Y%m%d%H%M%S", &tm);
+	now += (time_t)days * 24 * 60 * 60;
+	tm = *gmtime(&now);
+	strftime(not_after, sizeof(not_after), "%Y%m%d%H%M%S", &tm);
+	if((ret = mbedtls_x509write_crt_set_validity(crt, not_before, not_after)) != 0)
+	{
+		clu_err(ret, "Setting the validity");
+		return ret;
+	}
+
+	if(version == MBEDTLS_X509_CRT_VERSION_3)
+	{
+		return clu_x509_add_extensions(crt, ext_src);
+	}
+	return 0;
+}
+
 int req_main(int argc, char** argv, int argi)
 {
-    int ret = 1;
-    int exit_code = MBEDTLS_EXIT_FAILURE;
-    mbedtls_pk_context key;
-    char buf[1024];
-    char *p, *q;
-    mbedtls_x509write_csr req;
-    mbedtls_x509write_cert crt;
-    mbedtls_mpi serial;
-    clu_rng rng;
-    const char* pers = "req";
+	int exit_code = MBEDTLS_EXIT_FAILURE;
+	mbedtls_pk_context key;
+	mbedtls_x509write_csr req;
+	mbedtls_x509write_cert crt;
+	mbedtls_mpi serial;
+	clu_rng rng;
+	int ret;
 
 	int reqtype = REQ_TYPE_CSR;
 	int text = 0;
 	const char* outfile = NULL;
 	int output_format = FORMAT_PEM;
-	
-	const char* conffile = NULL;
 	const char* conffilein = NULL;
-	
+	const char* subj_in = NULL;
 	char* subject_name = NULL;
 	const char* key_filein = NULL;
 	char* key_passin = NULL;
-	mbedtls_md_type_t md_alg;
-	const char* md_alg_name = NULL;
+	mbedtls_md_type_t md_alg = MBEDTLS_MD_NONE;
 	const char* md_alg_in = NULL;
 	const char* daysin = NULL;
 	const char* serialin = NULL;
-	
-	int newkey = 0;
-	char* newkey_optsin = NULL;
+	const char* newkey_optsin = NULL;
 	const char* newkey_outfile = NULL;
-	char* rsa_keysize = NULL;
-	
 	int newreq = 0;
 	int x509v1 = 0;
 	const char* csr_infile = NULL;
 	int noout = 0;
-	
 	int version = DFL_VERSION;
-	
+
 	clu_conf* conf = NULL;
-	const char* dn_section = NULL;
-	const char* ext_section = NULL;
-	clu_ext_source ext_src;
-	const char* conf_default_keyfile = NULL;
-	const char* conf_default_md = NULL;
-	const char* dn_commonname = NULL;
-	
-    /*
-     * Set to sane values
-     */
-    mbedtls_x509write_csr_init(&req);
-    mbedtls_x509write_crt_init(&crt);
-    mbedtls_mpi_init(&serial);
-    mbedtls_pk_init(&key);
-    clu_rng_init(&rng);
-    memset(buf, 0, sizeof(buf));
-	
-	
+	const char* conffile;
+	const char* dn_section;
+	clu_ext_source ext_src = { NULL, NULL, NULL, NULL };
+
+	mbedtls_x509write_csr_init(&req);
+	mbedtls_x509write_crt_init(&crt);
+	mbedtls_mpi_init(&serial);
+	mbedtls_pk_init(&key);
+	clu_rng_init(&rng);
+
 	// Accepted for openssl compatibility: -batch and no key encryption are
 	// already the behaviour, and -utf8 is not supported
 	int ignored = 0;
-	const char* subj_in = NULL;
 	const clu_opt opts[] = {
 		{ "-batch",      CLU_OPT_FLAG,   &ignored,        1, NULL },
 		{ "-utf8",       CLU_OPT_FLAG,   &ignored,        1, NULL },
@@ -278,6 +451,9 @@ int req_main(int argc, char** argv, int argi)
 	};
 	clu_opts parser = { "req", opts, clu_opt_digest, &md_alg_in, NULL, 0, 0 };
 
+	/*
+	 * 1. Options
+	 */
 	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
 		case CLU_OPTS_HELP:
@@ -288,62 +464,59 @@ int req_main(int argc, char** argv, int argi)
 			goto exit;
 	}
 	(void)ignored;
+	if(argc <= argi)
+	{
+		clu_usage(USAGE, 0);
+		goto exit;
+	}
 	if(x509v1)
 	{
 		// Ignored, and V3 used, if any extensions are added
 		version = MBEDTLS_X509_CRT_VERSION_1;
 		reqtype = REQ_TYPE_CRT;
 	}
-	newkey = (newkey_optsin != NULL);
 	if(newreq && csr_infile != NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -new and -in cannot be used together\n");
 		goto exit;
 	}
-	if(newkey && key_filein != NULL)
+	if(newkey_optsin != NULL && key_filein != NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -key and -newkey cannot be used together\n");
 		goto exit;
 	}
-	if(subj_in != NULL)
+
+	/*
+	 * 2. -in only shows (and rewrites) a request
+	 */
+	if(csr_infile != NULL)
 	{
-		if(subj_in[0] == '/')
+		if(reqtype == REQ_TYPE_CRT)
 		{
-			// OpenSSL-style "/type=value/type=value" syntax
-			subject_name = convert_openssl_subj_to_mbedtls_subj(subj_in);
-			if(subject_name == NULL)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -subj value: %s\n", subj_in);
-				goto exit;
-			}
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -x509 with -in is not supported; sign the request with ca\n");
+			goto exit;
 		}
-		else
+		if(req_show(csr_infile, text, noout, outfile, output_format) == 0)
 		{
-			// mbedtls-native "type=value,type=value" syntax
-			subject_name = xstrdup(subj_in);
+			exit_code = MBEDTLS_EXIT_SUCCESS;
 		}
-	}
-	// Without -out the output goes to stdout, as with openssl
-	if(argc <= argi)
-	{
-		clu_usage(USAGE, 0);
 		goto exit;
 	}
-	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: out: %s\n", outfile);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: outform: %s\n", (output_format == FORMAT_PEM ? "PEM" : "DER"));
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: text: %d\n", text);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: digest: %s\n", md_alg_in);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key: %s\n", key_filein);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: key_passin: %s\n", (key_passin ? "(set)" : "(null)"));
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: subj: %s\n", subject_name);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey: %d\n", newkey);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey_opts: %s\n", newkey_optsin);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: newkey_outfile: %s\n", newkey_outfile);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: conffile: %s\n", conffilein);
-	
+
+	/*
+	 * 3. Config, then the subject, key file and digest
+	 */
+	if(subj_in != NULL)
+	{
+		// "/type=value/..." is openssl's syntax; otherwise mbedtls's "type=value,..."
+		subject_name = (subj_in[0] == '/' ? convert_openssl_subj_to_mbedtls_subj(subj_in) : xstrdup(subj_in));
+		if(subject_name == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -subj value: %s\n", subj_in);
+			goto exit;
+		}
+	}
 	conffile = clu_resolve_config(conffilein);
-	
 	if(conffile != NULL && (conf = clu_conf_load(conffile)) == NULL)
 	{
 		goto exit;
@@ -352,433 +525,111 @@ int req_main(int argc, char** argv, int argi)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ req ] not found in config file\n");
 	}
-	conf_default_keyfile = clu_conf_get(conf, "req", "default_keyfile");
-	conf_default_md = clu_conf_get(conf, "req", "default_md");
-	dn_section = clu_conf_get_section(conf, "req", "distinguished_name");
-	ext_section = clu_conf_get_section(conf, "req", "x509_extensions");
-	if(dn_section != NULL)
-	{
-		dn_commonname = clu_conf_get_in(conf, dn_section, "commonName_default");
-	}
 	ext_src.conf = conf;
-	ext_src.section = ext_section;
-	ext_src.override = NULL;
-	ext_src.override_section = NULL;
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_keyfile %s\n", conf_default_keyfile);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", conf_default_md);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: distinguished_name %s\n", dn_section);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", ext_section);
-	
-	// Set the keyfile
-	// -newkey supplies the key later
-	if(key_filein == NULL && !newkey && conf_default_keyfile == NULL)
+	ext_src.section = clu_conf_get_section(conf, "req", "x509_extensions");
+	// Looked up even with -subj, so a missing section is warned about as in openssl
+	dn_section = clu_conf_get_section(conf, "req", "distinguished_name");
+	if(subject_name == NULL)
+	{
+		subject_name = req_subject_from_conf(conf, dn_section);
+	}
+	if(key_filein == NULL && newkey_optsin == NULL)
+	{
+		key_filein = clu_conf_get(conf, "req", "default_keyfile");
+	}
+	if(md_alg_in == NULL)
+	{
+		md_alg_in = clu_conf_get(conf, "req", "default_md");
+	}
+
+	if(key_filein == NULL && newkey_optsin == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No key: use -key, or set default_keyfile in the config\n");
 		goto exit;
 	}
-	else if(key_filein == NULL && !newkey && conf_default_keyfile != NULL)
+	if(req_digest(md_alg_in, &md_alg) != 0)
 	{
-		// Config file had a value, use it
-		key_filein = conf_default_keyfile;
-	}
-	
-	// Set the md
-	if(md_alg_in == NULL && conf_default_md == NULL)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No digest: use e.g. -sha256, or set default_md in the config\n");
 		goto exit;
 	}
-	else if(md_alg_in == NULL && conf_default_md != NULL)
-	{
-		// Config file had a value, use it
-		md_alg_in = conf_default_md;
-	}
-	// Now check md is valid
-	if(md_alg_in != NULL)
-	{
-		char* md = xstrdup(md_alg_in);
-		const mbedtls_md_info_t* md_info;
-		// Compatibility with openssl-util lowercase digests
-		clu_str_upper(md);
-		
-		md_info = mbedtls_md_info_from_string(md);
-		free(md);
-		if (md_info == NULL) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid digest: %s\n", md_alg_in);
-			goto exit;
-		}
-		md_alg = mbedtls_md_get_type(md_info);
-		md_alg_name = mbedtls_md_get_name(md_info);
-	}
-	
-	// Set subject_name
-	if(subject_name == NULL && dn_commonname == NULL)
+	if(subject_name == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No subject: use -subj, or set commonName_default in the config\n");
 		goto exit;
 	}
-	else if(subject_name == NULL && dn_commonname != NULL)
+	if(newkey_optsin != NULL && noout)
 	{
-		// Config file had some values, let's string them together
-		static const char* const dn_defaults[][2] = {
-			{ "emailAddress_default", "emailAddress" },
-			{ "0.organizationName_default", "O" },
-			{ "organizationalUnitName_default", "OU" },
-			{ "localityName_default", "L" },
-			{ "stateOrProvinceName_default", "ST" },
-			{ "countryName_default", "C" },
-		};
-		subject_name = clu_strcat(2,"CN=",dn_commonname);
-		for(size_t i = 0; i < sizeof(dn_defaults) / sizeof(dn_defaults[0]); i++)
-		{
-			const char* value = clu_conf_get_in(conf, dn_section, dn_defaults[i][0]);
-			if(value != NULL)
-			{
-				char* rdn = clu_strcat(3, ",", dn_defaults[i][1], "=");
-				clu_strappend(&subject_name, rdn, value);
-				free(rdn);
-			}
-		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey and -noout cannot be used together\n");
+		goto exit;
 	}
-	
-	if(csr_infile != NULL)
+	if(newkey_optsin != NULL && newkey_outfile == NULL)
 	{
-		// Just verify the CSR
-		char csrbuf[10000];
-		mbedtls_x509_csr csr;
-		mbedtls_x509_csr_init(&csr);
-		
-		/*
-		 * 1.1. Load the CSR
-		 */
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Loading the CSR ...");
-		fflush(stdout);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey needs -keyout\n");
+		goto exit;
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"subject: %s, keyfile: %s, digest: %s\n", subject_name, key_filein, md_alg_in);
 
-		ret = mbedtls_x509_csr_parse_file(&csr, csr_infile);
-
-		if (ret != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_csr_parse_file returned %d\n\n", ret);
-			mbedtls_x509_csr_free(&csr);
+	/*
+	 * 4. The key: generated, or loaded
+	 */
+	if((ret = clu_rng_seed(&rng, "req")) != 0)
+	{
+		goto exit;
+	}
+	if(newkey_optsin != NULL)
+	{
+		if(req_newkey(newkey_optsin, newkey_outfile, &key, &rng) != 0)
+		{
 			goto exit;
 		}
-
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
-		if(!noout)
-		{
-			/*
-			 * 1.2 Print the CSR
-			 */
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . CSR information    ...\n");
-			ret = mbedtls_x509_csr_info((char *) csrbuf, sizeof(csrbuf) - 1, "      ", &csr);
-			if (ret == -1) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_csr_info returned %d\n\n", ret);
-				mbedtls_x509_csr_free(&csr);
-				goto exit;
-			}
-
-			mbedtls_printf("%s\n", csrbuf);
-		}
-		mbedtls_x509_csr_free(&csr);
-		
-		exit_code = MBEDTLS_EXIT_SUCCESS;
+	}
+	else if((ret = mbedtls_pk_parse_keyfile(&key, key_filein, key_passin, mbedtls_ctr_drbg_random, &rng.ctr_drbg)) != 0)
+	{
+		clu_err(ret, "Loading the private key");
 		goto exit;
 	}
 
-	// Generate a new key if requested
-	if(newkey)
-	{
-		if(noout)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey and -noout cannot be used together\n");
-			goto exit;
-		}
-		char* algorithm = NULL;
-		
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"New Key Generation requested\n");
-		
-		if(newkey_outfile == NULL)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey needs -keyout\n");
-			goto exit;
-		}
-		
-		p = newkey_optsin;
-		if((q = strchr(p, ':')) == NULL)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey expects rsa:bits, got %s\n", newkey_optsin);
-			goto exit;
-		}
-		*q++ = '\0';
-		
-		if(strcmp(p,"rsa") == 0)
-		{
-			int tmpkeysize;
-			//rsa:bits
-			algorithm = xstrdup("rsa");
-			tmpkeysize = atoi(q);
-			if(tmpkeysize < 1024 || tmpkeysize > MBEDTLS_MPI_MAX_BITS)
-			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, q);
-				goto exit;
-			}
-			rsa_keysize = xstrdup(q);
-		}
-		else
-		{
-			//ec:paramfile we will support later (probably)
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey algorithm: %s (only rsa:bits)\n", p);
-			goto exit;
-		}
-		
-		char** genpkey_args = (char**)xmalloc(7*sizeof(char*));
-		genpkey_args[0] = xstrdup("genpkey");
-		genpkey_args[1] = xstrdup("-algorithm");
-		genpkey_args[2] = xstrdup(algorithm);
-		genpkey_args[3] = xstrdup("-pkeyopt");
-		genpkey_args[4] = clu_strcat(2,"rsa_keygen_bits:",rsa_keysize);
-		genpkey_args[5] = xstrdup("-out");
-		genpkey_args[6] = xstrdup(newkey_outfile);
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Calling genpkey internally\n");
-		ret = genpkey_main(7,genpkey_args,1);
-		
-		free(algorithm);
-		free(rsa_keysize);
-		for(int k = 0; k < 7; k++)
-		{
-			free(genpkey_args[k]);
-		}
-		free(genpkey_args);
-		if(ret != 0)
-		{
-			goto exit;
-		}
-		
-		key_filein = newkey_outfile;
-	}
-	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final subject name: %s\n", subject_name);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final digest: %s\n", md_alg_name);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Final keyfile: %s\n", key_filein);
-	
-	mbedtls_x509write_csr_set_md_alg(&req, md_alg);
-
-    /*if (opt.key_usage || opt.force_key_usage == 1) {
-        mbedtls_x509write_csr_set_key_usage(&req, opt.key_usage);
-    }
-
-    if (opt.ns_cert_type || opt.force_ns_cert_type == 1) {
-        mbedtls_x509write_csr_set_ns_cert_type(&req, opt.ns_cert_type);
-    }*/
-
-    /*
-     * 0. Seed the PRNG
-     */
-    if ((ret = clu_rng_seed(&rng, pers)) != 0) {
-    	goto exit;
-    }
-
 	/*
-     * 1.0. Check the subject name for validity
-     */
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Checking subject name...");
-    fflush(stdout);
-
-    if ((ret = clu_x509write_csr_set_subject_name(&req, subject_name)) != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_csr_set_subject_name returned %d", ret);
-        goto exit;
-    }
-
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-
-    /*
-     * 1.1. Load the key
-     */
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the private key ...");
-    fflush(stdout);
-
-    ret = mbedtls_pk_parse_keyfile(&key, key_filein, key_passin,
-									mbedtls_ctr_drbg_random, &rng.ctr_drbg);
-
-    if (ret != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, " failed\n");
-        clu_err(ret, "Loading the private key");
-        goto exit;
-    }
-
-    mbedtls_x509write_csr_set_key(&req, &key);
-
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-
-	// With -x509 the request is only an intermediate; -out gets the certificate
-	if(!noout && reqtype == REQ_TYPE_CSR)
+	 * 5. The request, or with -x509 a self-signed certificate
+	 */
+	if(reqtype == REQ_TYPE_CSR)
 	{
-		/*
-		 * 1.2. Writing the request
-		 */
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate request ...");
-		fflush(stdout);
-
-		if ((ret = clu_write_output(outfile, output_format, "CERTIFICATE REQUEST", csr_der, &req, &rng)) != 0) {
+		mbedtls_x509write_csr_set_md_alg(&req, md_alg);
+		mbedtls_x509write_csr_set_key(&req, &key);
+		if((ret = clu_x509write_csr_set_subject_name(&req, subject_name)) != 0)
+		{
+			clu_err(ret, "Setting the subject");
 			goto exit;
 		}
-
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
+		if(!noout && clu_write_output(outfile, output_format, "CERTIFICATE REQUEST", csr_der, &req, &rng) != 0)
+		{
+			goto exit;
+		}
 	}
-	
-	/*
-     * 2.0. Generate a certificate
-     */
-    if(reqtype == REQ_TYPE_CRT)
+	else
 	{
-		ret = 1;
-		exit_code = MBEDTLS_EXIT_FAILURE;
-		const char* serialval = NULL;
-		int days = 0;
-		char time_notbefore[256];
-		char time_notafter[256];
-		
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Starting certificate writing process ...");
-		
-		// Parse serial to MPI
-		// Can come from either command line input or conf input
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Reading serial number...");
-		fflush(stdout);
-		
-		if(serialin != NULL)
-		{
-			// CLI input
-			serialval = serialin;
-		}
-		else
-		{
-			//serialval = xstrdup(DFL_SERIAL);
-			mbedtls_mpi_fill_random(&serial, 20, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
-			//mbedtls_mpi_write_file("serial: ", &serial, 16, NULL);
-		}
-		
-		if(serialval != NULL)
-		{
-			if ((ret = mbedtls_mpi_read_string(&serial, 10, serialval)) != 0) {
-				mbedtls_strerror(ret, buf, 1024);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_mpi_read_string "
-							   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-				goto exit;
-			}
-		}
-		
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
-		// Self-signed: the request's subject and key are the issuer's too
-		mbedtls_x509write_crt_set_subject_key(&crt, &key);
-		mbedtls_x509write_crt_set_issuer_key(&crt, &key);
-		if ((ret = clu_x509write_crt_set_subject_name(&crt, subject_name)) != 0 ||
-			(ret = clu_x509write_crt_set_issuer_name(&crt, subject_name)) != 0) {
-			clu_err(ret, "Setting the certificate names");
-			goto exit;
-		}
-
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Setting certificate values ...");
-		fflush(stdout);
-
-		// Check if version must be promoted
-		if(version == MBEDTLS_X509_CRT_VERSION_1 && clu_x509_has_extensions(&ext_src))
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Version promoted from 1 to 3 due to 1 (or more) extensions requested\n");
-			version = MBEDTLS_X509_CRT_VERSION_3;
-		}
-
-		mbedtls_x509write_crt_set_version(&crt, version);
-		mbedtls_x509write_crt_set_md_alg(&crt, md_alg);
-		
-		ret = mbedtls_x509write_crt_set_serial(&crt, &serial);
-		if (ret != 0) {
-			mbedtls_strerror(ret, buf, sizeof(buf));
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_serial "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-
-		// Create validity
-		if(daysin != NULL)
-		{
-			// CLI input
-			days = atoi(daysin);
-		}
-		else
-		{
-			// Set a default value
-			days = DFL_DAYS;
-		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"days: %d\n",days);
-		if(days <= 0)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -days must be greater than 0\n");
-			goto exit;
-		}
-		else
-		{
-			// Calculate not_before and not_after
-			struct tm today, future;
-			const time_t ONEDAY = 24 * 60 * 60;
-			time_t timenow = time(NULL);
-			today = *gmtime(&timenow);
-			timenow += (days * ONEDAY);
-			future = *gmtime(&timenow);
-			sprintf(time_notbefore, "%04d%02d%02d%02d%02d%02d", today.tm_year + 1900, today.tm_mon + 1, today.tm_mday,
-					today.tm_hour, today.tm_min, today.tm_sec);
-			
-			sprintf(time_notafter, "%04d%02d%02d%02d%02d%02d", future.tm_year + 1900, future.tm_mon + 1, future.tm_mday,
-					future.tm_hour, future.tm_min, future.tm_sec);
-		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"notbefore: %s, notafter: %s\n",time_notbefore, time_notafter);
-		ret = mbedtls_x509write_crt_set_validity(&crt, time_notbefore, time_notafter);
-		if (ret != 0) {
-			mbedtls_strerror(ret, buf, sizeof(buf));
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_validity "
-						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
-			goto exit;
-		}
-
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
-		if(version == MBEDTLS_X509_CRT_VERSION_3 && (ret = clu_x509_add_extensions(&crt, &ext_src)) != 0)
+		if(req_build_crt(&crt, &key, subject_name, md_alg, version, serialin, daysin, &ext_src, &serial, &rng) != 0)
 		{
 			goto exit;
 		}
-		
-		if(!noout)
+		if(!noout && clu_write_output(outfile, output_format, "CERTIFICATE", clu_crt_der, &crt, &rng) != 0)
 		{
-			/*
-			 * 1.2. Writing the certificate
-			 */
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
-			fflush(stdout);
-
-			if ((ret = clu_write_output(outfile, output_format, "CERTIFICATE", clu_crt_der, &crt, &rng)) != 0) {
-				goto exit;
-			}
-
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
+			goto exit;
 		}
-
 	}
-	
 
-    exit_code = MBEDTLS_EXIT_SUCCESS;
+	exit_code = MBEDTLS_EXIT_SUCCESS;
 
 exit:
+	mbedtls_x509write_csr_free(&req);
+	mbedtls_x509write_crt_free(&crt);
+	mbedtls_mpi_free(&serial);
+	mbedtls_pk_free(&key);
+	clu_rng_free(&rng);
+	clu_passphrase_free(key_passin);
+	free(subject_name);
+	clu_conf_free(conf);
 
-    mbedtls_x509write_csr_free(&req);
-    mbedtls_x509write_crt_free(&crt);
-    mbedtls_mpi_free(&serial);
-    mbedtls_pk_free(&key);
-    clu_rng_free(&rng);
-    clu_passphrase_free(key_passin);
-    free(subject_name);
-    clu_conf_free(conf);
-
-    return exit_code;
+	return exit_code;
 }
 #endif /* MBEDTLS_X509_CSR_WRITE_C && MBEDTLS_PK_PARSE_C && MBEDTLS_FS_IO &&
           MBEDTLS_ENTROPY_C && MBEDTLS_CTR_DRBG_C && MBEDTLS_PEM_WRITE_C */

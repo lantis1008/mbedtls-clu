@@ -230,7 +230,7 @@ static int key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 	return mbedtls_pk_write_key_der((mbedtls_pk_context*)key, buf, size);
 }
 
-static int write_private_key(mbedtls_pk_context *key, int textout, int format, const char *output_file)
+int genpkey_write_key(mbedtls_pk_context *key, int textout, int format, const char *output_file)
 {
     int ret;
     unsigned char* buf;
@@ -485,6 +485,40 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 	return 0;
 }
 
+int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bits,
+                     mbedtls_ecp_group_id curve, clu_rng* rng)
+{
+    int ret;
+
+    if ((ret = mbedtls_pk_setup(key, mbedtls_pk_info_from_type(algo))) != 0) {
+        clu_err(ret, "Setting up the key");
+        return ret;
+    }
+#if defined(MBEDTLS_RSA_C) && defined(MBEDTLS_GENPRIME)
+    if (algo == MBEDTLS_PK_RSA) {
+        if ((ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(*key), mbedtls_ctr_drbg_random, &rng->ctr_drbg,
+                                       rsa_bits, 65537)) != 0) {
+            clu_err(ret, "Generating the RSA key");
+        }
+        return ret;
+    }
+#endif /* MBEDTLS_RSA_C */
+#if defined(MBEDTLS_ECP_C)
+    if (algo == MBEDTLS_PK_ECKEY) {
+        if ((ret = mbedtls_ecp_gen_key(curve, mbedtls_pk_ec(*key),
+                                       mbedtls_ctr_drbg_random, &rng->ctr_drbg)) != 0) {
+            clu_err(ret, "Generating the EC key");
+        }
+        return ret;
+    }
+#endif /* MBEDTLS_ECP_C */
+    (void)rsa_bits;
+    (void)curve;
+    (void)rng;
+    mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Key type not supported\n");
+    return -1;
+}
+
 int genpkey_main(int argc, char** argv, int argi)
 {
 	int ret = 1;
@@ -566,103 +600,18 @@ int genpkey_main(int argc, char** argv, int argi)
 		goto exit;
 	}
 	
-	/*
-     * 1.1. Generate the key
-     */
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Generating the private key ...");
-    fflush(stdout);
-
-    if ((ret = mbedtls_pk_setup(&key,
-                                mbedtls_pk_info_from_type((mbedtls_pk_type_t) algo))) != 0) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_pk_setup returned -0x%04x", (unsigned int) -ret);
+    if ((ret = genpkey_generate(&key, (mbedtls_pk_type_t) algo, rsa_keysize, (mbedtls_ecp_group_id) ec_curve, &rng)) != 0) {
         goto exit;
     }
-	
-#if defined(MBEDTLS_RSA_C) && defined(MBEDTLS_GENPRIME)
-    if (algo == MBEDTLS_PK_RSA) {
-        ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(key), mbedtls_ctr_drbg_random, &rng.ctr_drbg,
-                                  rsa_keysize, 65537);
-        if (ret != 0) {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_rsa_gen_key returned -0x%04x",
-                           (unsigned int) -ret);
-            goto exit;
-        }
-    } else
-#endif /* MBEDTLS_RSA_C */
-#if defined(MBEDTLS_ECP_C)
-    if (algo == MBEDTLS_PK_ECKEY) {
-        ret = mbedtls_ecp_gen_key((mbedtls_ecp_group_id) ec_curve,
-                                  mbedtls_pk_ec(key),
-                                  mbedtls_ctr_drbg_random, &rng.ctr_drbg);
-        if (ret != 0) {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_ecp_gen_key returned -0x%04x",
-                           (unsigned int) -ret);
-            goto exit;
-        }
-    } else
-#endif /* MBEDTLS_ECP_C */
-    {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  key type not supported\n");
-        goto exit;
-    }
-	
-#ifdef DEBUG
-	/*
-     * 1.2 Print the key
-     */
-    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n  . Key information:\n");
-
-#if defined(MBEDTLS_RSA_C)
-    if (mbedtls_pk_get_type(&key) == MBEDTLS_PK_RSA) {
-		mbedtls_mpi N, P, Q, D, E, DP, DQ, QP;
-		
-		mbedtls_mpi_init(&N); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
-		mbedtls_mpi_init(&D); mbedtls_mpi_init(&E); mbedtls_mpi_init(&DP);
-		mbedtls_mpi_init(&DQ); mbedtls_mpi_init(&QP);
-		mbedtls_rsa_context *rsa = mbedtls_pk_rsa(key);
-
-        if ((ret = mbedtls_rsa_export(rsa, &N, &P, &Q, &D, &E)) != 0 ||
-            (ret = mbedtls_rsa_export_crt(rsa, &DP, &DQ, &QP))      != 0) {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! could not export RSA parameters\n\n");
-            goto exit;
-        }
-
-		mbedtls_mpi_write_file("N:  ",  &N,  16, NULL);
-		mbedtls_mpi_write_file("E:  ",  &E,  16, NULL);
-		mbedtls_mpi_write_file("D:  ",  &D,  16, NULL);
-		mbedtls_mpi_write_file("P:  ",  &P,  16, NULL);
-		mbedtls_mpi_write_file("Q:  ",  &Q,  16, NULL);
-		mbedtls_mpi_write_file("DP: ",  &DP, 16, NULL);
-		mbedtls_mpi_write_file("DQ:  ", &DQ, 16, NULL);
-		mbedtls_mpi_write_file("QP:  ", &QP, 16, NULL);
-		
-		mbedtls_mpi_free(&N); mbedtls_mpi_free(&P); mbedtls_mpi_free(&Q);
-		mbedtls_mpi_free(&D); mbedtls_mpi_free(&E); mbedtls_mpi_free(&DP);
-		mbedtls_mpi_free(&DQ); mbedtls_mpi_free(&QP);
-    } else
-#endif
-#if defined(MBEDTLS_ECP_C)
-    if (mbedtls_pk_get_type(&key) == MBEDTLS_PK_ECKEY) {
-        mbedtls_ecp_keypair* ecp = mbedtls_pk_ec(key);
-		const mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(ecp->MBEDTLS_PRIVATE(grp).id);
-        mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"curve: %s\n",curveinfo->name);
-
-		mbedtls_mpi_write_file("X_Q:   ", &ecp->MBEDTLS_PRIVATE(Q).MBEDTLS_PRIVATE(X), 16, NULL);
-		mbedtls_mpi_write_file("Y_Q:   ", &ecp->MBEDTLS_PRIVATE(Q).MBEDTLS_PRIVATE(Y), 16, NULL);
-		mbedtls_mpi_write_file("D:     ", &ecp->MBEDTLS_PRIVATE(d), 16, NULL);
-    } else
-#endif
-    mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"  ! key type not supported\n");
-#else
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-#endif /* DEBUG */
+    mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
 
     /*
      * 1.3 Export key
      */
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing key to file...");
 
-    if ((ret = write_private_key(&key, text, output_format, outfile)) != 0) {
+    if ((ret = genpkey_write_key(&key, text, output_format, outfile)) != 0) {
         goto exit;
     }
 

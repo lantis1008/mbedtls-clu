@@ -25,5 +25,11 @@
 
 int genpkey_main(int argc, char** argv, int argi);
 
+/* Generate an RSA (rsa_bits) or EC (curve) key into an initialised key. Logs errors */
+int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bits,
+                     mbedtls_ecp_group_id curve, clu_rng* rng);
+/* Write a private key (PEM or DER, optionally with text) to output_file, or stdout if NULL */
+int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file);
+
 int dev_random_entropy_poll(void *data, unsigned char *output,
                             size_t len, size_t *olen);
