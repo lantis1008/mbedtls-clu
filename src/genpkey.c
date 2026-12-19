@@ -196,8 +196,7 @@ static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* headi
 	{
 		// Need to prepend leading 0x04 byte
 		mbedtls_printf("%s:","04");
-		u = xstrdup(s);
-		strcat(u,t);
+		u = clu_strcat(2, s, t);
 	}
 	else
 	{
@@ -214,7 +213,12 @@ static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* headi
 	}
 	skip = 2;
 
-	if((ret = print_hex_text(u, skip)) != 0)
+	ret = print_hex_text(u, skip);
+	if(u != s)
+	{
+		free(u);
+	}
+	if(ret != 0)
 	{
 		return ret;
 	}
