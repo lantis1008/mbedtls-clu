@@ -1,12 +1,12 @@
 # `rand` — Random Byte Generation
 
-Equivalent to a minimal subset of `openssl rand`. Generates random bytes
-and prints them as hex.
+Equivalent to `openssl rand`. Writes random bytes, raw by default, or as
+hex or base64.
 
 ## Synopsis
 
 ```
-mbedtls-clu rand [options] [numbytes]
+mbedtls rand [options] num
 ```
 
 ## Options
@@ -14,20 +14,25 @@ mbedtls-clu rand [options] [numbytes]
 | Flag | Argument | Description |
 |---|---|---|
 | `-help` | | Display usage summary |
-| `-hex` | | Print random bytes as hex (default, and currently the only mode) |
-| `numbytes` | (positional) | How many bytes of random data to generate |
+| `-out` | `outfile` | Write to a file instead of stdout |
+| `-hex` | | Print the bytes as lower-case hex, on one line ending in LF |
+| `-base64` | | Print the bytes as base64, wrapped at 64 characters |
+| `num` | (positional) | How many random bytes to write |
+
+If both `-hex` and `-base64` are given, the last one wins, as in OpenSSL.
 
 ## Output
 
-Hex-encoded random bytes, written via mbedtls's own
-`mbedtls_mpi_write_file()` — see gaps below for the resulting cosmetic
-differences from OpenSSL's own hex output.
+Without `-hex` or `-base64`, exactly `num` raw bytes, as OpenSSL. Before
+2026-12 the default was upper-case hex with a CRLF; scripts that relied on
+that need `-hex` (EasyRSA always passes it).
 
 ## Examples
 
 ```sh
-mbedtls-clu rand 32
-mbedtls-clu rand -hex 16
+mbedtls rand 32 > key.bin
+mbedtls rand -hex 16
+mbedtls rand -base64 -out secret.txt 48
 ```
 
 ## Known differences/gaps vs OpenSSL
@@ -35,10 +40,5 @@ mbedtls-clu rand -hex 16
 Full details in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **Output is uppercase hex with a trailing CRLF**, vs OpenSSL's lowercase
-  hex and a trailing LF. The CRLF is inherited unmodified from mbedtls's
-  own `mbedtls_mpi_write_file()` library function, not something
-  mbedtls-clu introduces itself.
-- **No raw-binary output mode.** Every invocation goes through the hex
-  writer regardless of `-hex`; there is no equivalent of OpenSSL's
-  `rand <n>` writing `<n>` raw bytes to stdout.
+- **`rand 0` is accepted**, where OpenSSL requires a positive count.
+- **No `K`/`M`/`G`/`T` suffix** on the count.

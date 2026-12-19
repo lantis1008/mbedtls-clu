@@ -27,54 +27,90 @@
 
 #define OUTPUT_FORMAT_HEX	16
 #define OUTPUT_FORMAT_DEC	10
-#define OUTPUT_FORMAT_OCT	8
-#define OUTPUT_FORMAT_BIN	2
+#define OUTPUT_RAW		0
+#define OUTPUT_HEX		1
+#define OUTPUT_BASE64	2
+
+/* Bytes per base64 line (64 characters, as openssl), and per DRBG request */
+#define B64_LINE		48
+#define CHUNK			(B64_LINE * 16)
 
 #define USAGE \
-    "\n usage: rand [options] [numbytes]\n"																	\
+    "\n usage: rand [options] num\n"																		\
     "\n\n General options:\n"																				\
     "    -help					Display this summary\n"														\
-    "    -hex					Print random bytes as hex (DEFAULT)\n"										\
+    "    -out outfile			Output file (default: stdout)\n"											\
+    "    -hex					Print the bytes as hex\n"													\
+    "    -base64				Print the bytes as base64\n"												\
 	"\n\n Parameters:\n"																					\
-    "    [numbytes]				How many bytes of random data should be generated\n"
+    "    num					How many random bytes to write (raw unless -hex or -base64)\n"
 
 #if !defined(MBEDTLS_ENTROPY_C) || !defined(MBEDTLS_CTR_DRBG_C) || \
-    !defined(MBEDTLS_ERROR_C)
-int req_main(void)
+    !defined(MBEDTLS_ERROR_C) || !defined(MBEDTLS_BASE64_C)
+int rand_main(int argc, char** argv, int argi)
 {
-    mbedtls_printf("MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or"
-				   "MBEDTLS_ERROR_C "
+    (void)argc; (void)argv; (void)argi;
+    mbedtls_printf("MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or "
+				   "MBEDTLS_ERROR_C and/or MBEDTLS_BASE64_C "
                    "not defined.\n");
     mbedtls_exit(0);
 }
 #else
 
+/* Write len bytes as format. Returns 0, or -1 on a write error */
+static int write_chunk(FILE* f, int format, const unsigned char* data, size_t len)
+{
+	if(format == OUTPUT_RAW)
+	{
+		return fwrite(data, 1, len, f) == len ? 0 : -1;
+	}
+	if(format == OUTPUT_HEX)
+	{
+		for(size_t i = 0; i < len; i++)
+		{
+			if(fprintf(f, "%02x", data[i]) < 0)
+			{
+				return -1;
+			}
+		}
+		return 0;
+	}
+	for(size_t i = 0; i < len; i += B64_LINE)
+	{
+		unsigned char line[B64_LINE / 3 * 4 + 1];
+		size_t olen = 0;
+		size_t n = (len - i < B64_LINE ? len - i : B64_LINE);
+		if(mbedtls_base64_encode(line, sizeof(line), &olen, data + i, n) != 0 ||
+			fwrite(line, 1, olen, f) != olen || fputc('\n', f) == EOF)
+		{
+			return -1;
+		}
+	}
+	return 0;
+}
+
 int rand_main(int argc, char** argv, int argi)
 {
-    int ret = 1;
-    int exit_code = MBEDTLS_EXIT_FAILURE;
-    clu_rng rng;
-    const char* pers = "rand";
-	
-	int output_format = OUTPUT_FORMAT_HEX;
-	int numbytes = 0;
-	mbedtls_mpi randval;
-	
-    /*
-     * Set to sane values
-     */
-    clu_rng_init(&rng);
-	mbedtls_mpi_init(&randval);
-	
-	
-	const char* numbytes_arg = NULL;
+	int exit_code = MBEDTLS_EXIT_FAILURE;
+	clu_rng rng;
+	int format = OUTPUT_RAW;
+	const char* outfile = NULL;
+	const char* num_arg = NULL;
+	unsigned char chunk[CHUNK];
+	FILE* f = NULL;
 	char* endp;
-	long n;
+	long long left;
+	int ret = 0;
+
+	clu_rng_init(&rng);
+
 	const clu_opt opts[] = {
-		{ "-hex", CLU_OPT_FLAG, &output_format, OUTPUT_FORMAT_HEX, NULL },
+		{ "-hex",    CLU_OPT_FLAG, &format,  OUTPUT_HEX,    NULL },
+		{ "-base64", CLU_OPT_FLAG, &format,  OUTPUT_BASE64, NULL },
+		{ "-out",    CLU_OPT_STR,  &outfile, 0,             NULL },
 		{ NULL }
 	};
-	clu_opts parser = { "rand", opts, NULL, NULL, &numbytes_arg, 1, 0 };
+	clu_opts parser = { "rand", opts, NULL, NULL, &num_arg, 1, 0 };
 
 	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
@@ -85,42 +121,56 @@ int rand_main(int argc, char** argv, int argi)
 		case CLU_OPTS_ERROR:
 			goto exit;
 	}
-	if(numbytes_arg == NULL)
+	if(num_arg == NULL)
 	{
 		clu_usage(USAGE, 0);
 		goto exit;
 	}
-	n = strtol(numbytes_arg, &endp, 10);
-	if(*endp != '\0' || n < 0 || n > INT_MAX)
+	left = strtoll(num_arg, &endp, 10);
+	if(*num_arg == '\0' || *endp != '\0' || left < 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "rand: Invalid number of bytes: %s\n", numbytes_arg);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "rand: Invalid number of bytes: %s\n", num_arg);
 		goto exit;
 	}
-	numbytes = (int)n;
-	
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: output_format: %s\n", (output_format == OUTPUT_FORMAT_HEX ? "HEX" : "??"));
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: numbytes: %d\n", numbytes);
-	
-	/*
-     * 0. Seed the PRNG
-     */
-    if ((ret = clu_rng_seed(&rng, pers)) != 0) {
-    	goto exit;
-    }
-	
-	/*
-     * 1. Generate random bytes
-     */
-	mbedtls_mpi_fill_random(&randval, numbytes, mbedtls_ctr_drbg_random, &rng.ctr_drbg);
-	mbedtls_mpi_write_file("", &randval, output_format, NULL);
 
-    exit_code = MBEDTLS_EXIT_SUCCESS;
+	if(clu_rng_seed(&rng, "rand") != 0 || (f = clu_open_output(outfile)) == NULL)
+	{
+		goto exit;
+	}
+	while(left > 0 && ret == 0)
+	{
+		size_t n = (left < CHUNK ? (size_t)left : CHUNK);
+		if((ret = mbedtls_ctr_drbg_random(&rng.ctr_drbg, chunk, n)) != 0)
+		{
+			clu_err(ret, "Generating random bytes");
+			if(outfile != NULL)
+			{
+				fclose(f);
+			}
+			goto exit;
+		}
+		ret = write_chunk(f, format, chunk, n);
+		left -= (long long)n;
+	}
+	if(ret == 0 && format == OUTPUT_HEX && fputc('\n', f) == EOF)
+	{
+		ret = -1;
+	}
+	if((outfile != NULL ? fclose(f) : fflush(f)) != 0)
+	{
+		ret = -1;
+	}
+	f = NULL;
+	if(ret != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "rand: Could not write %s: %s\n", (outfile ? outfile : "stdout"), strerror(errno));
+		goto exit;
+	}
+	exit_code = MBEDTLS_EXIT_SUCCESS;
 
 exit:
-
-	mbedtls_mpi_free(&randval);
-    clu_rng_free(&rng);
-
-    return exit_code;
+	mbedtls_platform_zeroize(chunk, sizeof(chunk));
+	clu_rng_free(&rng);
+	return exit_code;
 }
 #endif /* MBEDTLS_ENTROPY_C && MBEDTLS_CTR_DRBG_C */

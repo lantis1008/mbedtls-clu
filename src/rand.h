@@ -18,4 +18,7 @@
 
 #include "mbedtlsclu_common.h"
 
+#include "mbedtls/base64.h"
+#include "mbedtls/platform_util.h"
+
 int rand_main(int argc, char** argv, int argi);

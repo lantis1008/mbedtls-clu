@@ -130,15 +130,9 @@ place to record the next one found.
 - **`authorityKeyIdentifier = issuer` writes the key id only.** OpenSSL
   also adds the issuer name and serial; mbedtls has no API for them.
   Key identifiers are always non-critical.
-- **`mbedtls-clu rand -hex` output differs cosmetically from OpenSSL's:**
-  uppercase hex (OpenSSL: lowercase) and a trailing CRLF instead of LF. The
-  CRLF is inherited unmodified from mbedtls's own
-  `mbedtls_mpi_write_file()` library function (confirmed in
-  `library/bignum.c`) — not something mbedtls-clu introduces itself.
-- **`rand` has no raw-binary output mode.** Every invocation goes through
-  `mbedtls_mpi_write_file()` in hex form regardless of whether `-hex` is
-  passed; there is no equivalent of OpenSSL's `rand <n>` writing `<n>` raw
-  bytes to stdout.
+- **`rand 0` is accepted** (empty output; `-hex` prints just the LF),
+  where OpenSSL requires a positive count. `K`/`M`/`G`/`T` suffixes on the
+  count are not supported.
 - **`x509 -text`/`ca`'s database format are not line-for-line identical to
   OpenSSL's own `-text`/`index.txt` formats**, by design — this test suite
   only ever asserts semantic/field content (via openssl-as-extractor, or
