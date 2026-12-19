@@ -134,7 +134,7 @@ assert_files_differ() {
 
 assert_contains() {
     file="$1"; pattern="$2"; msg="$3"
-    grep -Eq "$pattern" "$file" || fail "$msg (pattern [$pattern] not found in $file)"
+    grep -Eq -- "$pattern" "$file" || fail "$msg (pattern [$pattern] not found in $file)"
 }
 
 assert_empty_file() {
