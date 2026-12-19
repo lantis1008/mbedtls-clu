@@ -95,7 +95,7 @@ int req_main(void)
 }
 #else
 
-int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, char* output_buf,
+int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, unsigned char* output_buf,
                               size_t output_buf_size, size_t* len,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng)
@@ -120,6 +120,8 @@ int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, cha
         *len = ret;
         //c = output_buf + sizeof(output_buf) - len;
 	}
+
+	return 0;
 }
 
 int write_certificate_request(mbedtls_x509write_csr *req, int format, const char *output_file,
@@ -271,7 +273,7 @@ int req_main(int argc, char** argv, int argi)
 	char* key_filein = NULL;
 	char* key_passin = NULL;
 	mbedtls_md_type_t md_alg;
-	char* md_alg_name = NULL;
+	const char* md_alg_name = NULL;
 	char* md_alg_in = NULL;
 	char* daysin = NULL;
 	char* serialin = NULL;
@@ -281,7 +283,6 @@ int req_main(int argc, char** argv, int argi)
 	char* newkey_outfile = NULL;
 	char* rsa_keysize = NULL;
 	
-	int noenc = 1;
 	int newreq = 0;
 	char* csr_infile = NULL;
 	int noout = 0;
@@ -603,7 +604,7 @@ usage:
 		
 		md_info = mbedtls_md_info_from_string(md);
 		if (md_info == NULL) {
-			mbedtls_printf("Invalid digest provided: %s\n", p);
+			mbedtls_printf("Invalid digest provided: %s\n", md_alg_in);
 			goto usage;
 		}
 		md_alg = mbedtls_md_get_type(md_info);
@@ -1060,7 +1061,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					if(strstr(line_piece, "CA:") != NULL)
@@ -1109,7 +1110,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1151,7 +1152,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1198,7 +1199,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1255,7 +1256,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);

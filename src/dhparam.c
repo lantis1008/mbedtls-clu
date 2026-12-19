@@ -214,12 +214,10 @@ int dhparam_main(int argc, char** argv, int argi)
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
     const char* pers = "dhparam";
-    FILE* fout;
     int nbits = DFL_BITS;
     int i;
     char *p;
 	char* outfile = NULL;
-	char* debugoutfile = NULL;
 	char* gstr = NULL;
 	int output_format = OUTPUT_FORMAT_PEM;
 	int noout = 0;
@@ -467,8 +465,8 @@ usage:
 		// Write the values out
 #ifdef DEBUG
 		// START DEBUG PRINT TO FILE
-		debugoutfile = strdup(outfile);
-		strcat(debugoutfile,".debug");
+		FILE* fout;
+		char* debugoutfile = dynamic_strcat(2, outfile, ".debug");
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Exporting the debug values in %s...", debugoutfile);
 		fflush(stdout);
 

@@ -62,7 +62,6 @@ int x509_main(int argc, char** argv, int argi)
     mbedtls_x509_crt crt;
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
-    const char* pers = "x509";
 
 	int text = 0;
 	char* crtfile_in = NULL;

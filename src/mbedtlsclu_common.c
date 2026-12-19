@@ -23,7 +23,7 @@ int log_level = MBEDTLSCLU_DFL_MSG_LEVEL;
 int print_mpi_inthex_text(mbedtls_mpi* X, char* heading)
 {
 	int ret = 0;
-	size_t n, silen, shlen;
+	size_t n;
 	char si[MBEDTLS_MPI_RW_BUFFER_SIZE];
 	char sh[MBEDTLS_MPI_RW_BUFFER_SIZE];
 	memset(si, 0, sizeof(si));
@@ -34,14 +34,12 @@ int print_mpi_inthex_text(mbedtls_mpi* X, char* heading)
 	{
 		return ret;
 	}
-	silen = strlen(si);
 	
 	// Generate X Hex Str
 	if((ret = mbedtls_mpi_write_string(X, 16, sh, sizeof(sh) - 2, &n)) != 0)
 	{
 		return ret;
 	}
-	shlen = strlen(sh);
 	
 	mbedtls_printf("\n%s:\t%s (0x%s)\n",heading,si,sh);
 	
@@ -192,7 +190,7 @@ int locate_tag(char** haystack, unsigned long haystack_size, char* needle, int* 
 	int local_needleLoc = -1;
 	int local_endNeedleLoc = -1;
 	
-	for(int i = 0; i < haystack_size; i++)
+	for(unsigned long i = 0; i < haystack_size; i++)
 	{
 		char* line = haystack[i];
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"locate_tag: line: %s\n", line);
@@ -339,10 +337,10 @@ int parse_config_file(char* conffile, int reqtype, void* void_params)
 	
 #ifdef DEBUG
 	// print the config file
-	for(int i = 0; i < lines; i++)
+	for(unsigned long i = 0; i < lines; i++)
 	{
 		char* line = contents[i];
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"config_line %d: %s\n",i, line);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"config_line %lu: %s\n",i, line);
 	}
 #endif
 	

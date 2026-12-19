@@ -7,7 +7,7 @@ ifeq ($(CP),)
 endif
 
 ERICSTOOLS_DIR:=./ericstools
-CFLAGS:=$(CFLAGS) -Wall -Os
+override CFLAGS += -Wall -Wextra -Os
 LIBS:=-lmbedtls -lmbedx509 -lmbedcrypto
 STATIC_OBJS:=mbedtlsclu_common.o
 #DEFS:=-DDEBUG -DOPENSSL_ENV_CONF_COMPAT

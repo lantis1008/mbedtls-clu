@@ -277,7 +277,7 @@ int mbedtls_x509write_crl_der(mbedtls_x509write_crl *ctx,
     psa_algorithm_t psa_algorithm;
 #endif /* MBEDTLS_USE_PSA_CRYPTO */
 
-    size_t sub_len = 0, pub_len = 0, sig_and_oid_len = 0, sig_len;
+    size_t sub_len = 0, sig_and_oid_len = 0, sig_len;
     size_t len = 0;
     mbedtls_pk_type_t pk_alg;
     int write_sig_null_par;

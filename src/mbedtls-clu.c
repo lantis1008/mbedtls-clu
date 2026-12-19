@@ -46,7 +46,6 @@ int main(int argc, char** argv)
 {
 	int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
-	const char* pers = "mbedtls-clu";
 	int i;
     char *p;
 	char buf[1024];

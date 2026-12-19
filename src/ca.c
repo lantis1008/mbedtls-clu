@@ -93,6 +93,54 @@ int ca_main(void)
 #define SET_OID(x, oid) \
     do { x.len = MBEDTLS_OID_SIZE(oid); x.p = (unsigned char*)oid; } while( 0 )
 
+/*
+ * Returns 1 if a database date (UTCTime YYMMDDHHMMSSZ or GeneralizedTime
+ * YYYYMMDDHHMMSSZ) is in the past, 0 otherwise or if unparseable.
+ * Two-digit years follow strptime's %y rule (00-68 -> 20xx).
+ */
+static int db_date_expired(const char* date)
+{
+	char full[15];
+	char now[15];
+	size_t len = (date == NULL ? 0 : strlen(date));
+	const char* digits = date;
+	time_t timenow;
+	struct tm utc;
+
+	if(len == 13 && date[12] == 'Z')
+	{
+		int yy = (date[0] - '0') * 10 + (date[1] - '0');
+		snprintf(full, sizeof(full), "%s%.12s", (yy < 69 ? "20" : "19"), date);
+		digits = full;
+	}
+	else if(len == 15 && date[14] == 'Z')
+	{
+		snprintf(full, sizeof(full), "%.14s", date);
+		digits = full;
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", (date == NULL ? "(null)" : date));
+		return 0;
+	}
+
+	for(int i = 0; i < 14; i++)
+	{
+		if(digits[i] < '0' || digits[i] > '9')
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"Unrecognised database date: %s\n", date);
+			return 0;
+		}
+	}
+
+	timenow = time(NULL);
+	utc = *gmtime(&timenow);
+	strftime(now, sizeof(now), "%Y%m%d%H%M%S", &utc);
+
+	// Fixed-width digit strings compare chronologically
+	return strcmp(now, digits) > 0;
+}
+
 int write_database_attr_old_new(char* databasefile, ca_db* ca_database)
 {
 	int ret = 0;
@@ -145,16 +193,10 @@ int write_database_old_new(char* databasefile, ca_db* ca_database, unsigned long
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",databasefile);
 		return ret;
 	}
-	for(int x = 0; x < database_len; x++)
+	for(unsigned long x = 0; x < database_len; x++)
 	{
 		// Check if the cert has expired and update status accordingly
-		struct tm expiry;
-		// Beware, %y handles 2 digit years differently to how we do everywhere else. A sacrifice I'm willing to make...
-		strptime(ca_database->ca_database_entries[x].expiration_date,"%y%m%d%H%M%SZ",&expiry);
-		time_t timenow = time(NULL);
-		time_t expiry_t = mktime(&expiry);
-		double diff = difftime(timenow,expiry_t);
-		if(diff > 0)
+		if(db_date_expired(ca_database->ca_database_entries[x].expiration_date))
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Certificate expired with serial: %s\n",ca_database->ca_database_entries[x].serial);
 			ca_database->ca_database_entries[x].status[0] = 'E';
@@ -222,7 +264,7 @@ int ca_main(int argc, char** argv, int argi)
     char buf[1024];
     char issuer_name[256];
     int i;
-    char *p, *q, *r;
+    char *p, *q;
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     char subject_name[256];
     mbedtls_x509_csr csr;
@@ -249,7 +291,7 @@ int ca_main(int argc, char** argv, int argi)
 	char* daysin = NULL;
 	char* md_alg_in = NULL;
 	mbedtls_md_type_t md_alg;
-	char* md_alg_name = NULL;
+	const char* md_alg_name = NULL;
 	char* key_filein = NULL;
 	char* key_passin = NULL;
 	char* cacrt_filein = NULL;
@@ -261,7 +303,6 @@ int ca_main(int argc, char** argv, int argi)
 	
 	int version = DFL_VERSION;
 	int days = 0;
-	time_t timet;
 	char time_notbefore[256];
 	char time_notafter[256];
 	
@@ -520,8 +561,8 @@ usage:
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: input_csr_format: %s\n", (input_csr_format == FORMAT_PEM ? "PEM" : "DER"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: outfile: %s\n", outfile);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: conffilein: %s\n", conffilein);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_section_name: %s\n", ca_section_name);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_policy_section_name: %s\n", ca_policy_section_name);
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_section_name: %s\n", (ca_section_name ? ca_section_name : "(null)"));
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: ca_policy_section_name: %s\n", (ca_policy_section_name ? ca_policy_section_name : "(null)"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: startdate_in: %s\n", startdate_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: enddate_in: %s\n", enddate_in);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: daysin: %s\n", daysin);
@@ -647,7 +688,7 @@ usage:
 		
 		md_info = mbedtls_md_info_from_string(md);
 		if (md_info == NULL) {
-			mbedtls_printf("Invalid digest provided: %s\n", p);
+			mbedtls_printf("Invalid digest provided: %s\n", md_alg_in);
 			goto usage;
 		}
 		md_alg = mbedtls_md_get_type(md_info);
@@ -683,7 +724,7 @@ usage:
 		
 		ca_database.ca_database_entries = malloc(ca_database_count * sizeof(ca_db_entry));
 		ca_database.unique_subject = NULL;
-		for(int x = 0; x < ca_database_count; x++)
+		for(unsigned long x = 0; x < ca_database_count; x++)
 		{
 			char* line = filecontents[x];
 			unsigned long num_line_pieces;
@@ -725,14 +766,14 @@ usage:
 		free_null_terminated_string_array(filecontents);
 		
 		// Print the DB for debugging purposes
-		for(int x = 0; x < ca_database_count; x++)
+		for(unsigned long x = 0; x < ca_database_count; x++)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: status: %s\n",x,ca_database.ca_database_entries[x].status);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: expiration_date: %s\n",x,ca_database.ca_database_entries[x].expiration_date);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: revocation_date: %s\n",x,ca_database.ca_database_entries[x].revocation_date);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: filename: %s\n",x,ca_database.ca_database_entries[x].filename);
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: status: %s\n",x,ca_database.ca_database_entries[x].status);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: expiration_date: %s\n",x,ca_database.ca_database_entries[x].expiration_date);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: revocation_date: %s\n",x,ca_database.ca_database_entries[x].revocation_date);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: filename: %s\n",x,ca_database.ca_database_entries[x].filename);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
 		}
 		
 		// Read the attr file
@@ -821,9 +862,9 @@ usage:
 		int match = 0;
 		
 		// Check CA DB for serial
-		for(int x = 0; x < ca_database_count; x++)
+		for(unsigned long x = 0; x < ca_database_count; x++)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%d]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
+			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"ca_db[%lu]: serial: %s\n",x,ca_database.ca_database_entries[x].serial);
 			
 			if(strcmp(ca_database.ca_database_entries[x].serial,serialbuf) == 0)
 			{
@@ -864,7 +905,6 @@ usage:
 	else if(gencrl)
 	{
 		// Generate a CRL
-		unsigned char buf[100000];
 		mbedtls_x509write_crl crl;
 		mbedtls_x509write_crl_init(&crl);
 		
@@ -974,7 +1014,7 @@ usage:
 		/*
 		 * 1.2. Write revoked certificate records
 		 */
-		for(int x = 0; x < ca_database_count; x++)
+		for(unsigned long x = 0; x < ca_database_count; x++)
 		{
 			if(ca_database.ca_database_entries[x].status[0] == 'R')
 			{
@@ -1189,9 +1229,9 @@ usage:
 				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  crt.subject could not be parsed as valid\n");
 				goto exit;
 			}
-			for(int x = 0; x < ca_database_count; x++)
+			for(unsigned long x = 0; x < ca_database_count; x++)
 			{
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%d]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
+				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%lu]: dn: %s\n",x,ca_database.ca_database_entries[x].dn);
 				char* replaced = NULL;
 				if(ca_database.ca_database_entries[x].dn[0] == '/')
 				{
@@ -1202,7 +1242,7 @@ usage:
 				{
 					replaced = dynamic_replace(ca_database.ca_database_entries[x].dn,"/",", ");
 				}
-				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%d]: dn comma sep: %s\n",x,replaced);
+				mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"db[%lu]: dn comma sep: %s\n",x,replaced);
 				
 				// Try to suck this into the right datatype
 				mbedtls_asn1_named_data* dntmp = NULL;
@@ -1345,7 +1385,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					if(strstr(line_piece, "CA:") != NULL)
@@ -1394,7 +1434,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1436,7 +1476,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1483,7 +1523,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);
@@ -1541,9 +1581,8 @@ usage:
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				mbedtls_asn1_sequence* opt_ext_key_usage;
 				mbedtls_asn1_sequence** tail = &opt_ext_key_usage;
-				mbedtls_asn1_sequence* ext_key_usage;
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					mbedtls_asn1_sequence* ext_key_usage = mbedtls_calloc(1,sizeof(mbedtls_asn1_sequence));
 					ext_key_usage->buf.tag = MBEDTLS_ASN1_OID;
@@ -1604,7 +1643,7 @@ usage:
 				char* separators = ",";
 				char** line_pieces = split_on_separators(line, separators, 1, -1, 0, &num_line_pieces);
 				
-				for(int i = 0; i < num_line_pieces; i++)
+				for(unsigned long i = 0; i < num_line_pieces; i++)
 				{
 					char* line_piece = trim_flanking_whitespace(line_pieces[i]);
 					to_lowercase(line_piece);

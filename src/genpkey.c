@@ -171,7 +171,7 @@ static int mbedtls_ecp_point_get_coordinates(const mbedtls_ecp_group *grp,
 static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* heading, int format)
 {
 	int ret = 0;
-	size_t n, slen, tlen;
+	size_t n;
 	char s[MBEDTLS_MPI_RW_BUFFER_SIZE];
 	char t[MBEDTLS_MPI_RW_BUFFER_SIZE];
 	char* u = s;
@@ -184,14 +184,12 @@ static int print_mpi_ec_pub_hex_text(mbedtls_mpi* X, mbedtls_mpi* Y, char* headi
 	{
 		return ret;
 	}
-	slen = strlen(s);
 	
 	// Generate Y Str
 	if((ret = mbedtls_mpi_write_string(Y, 16, t, sizeof(t) - 2, &n)) != 0)
 	{
 		return ret;
 	}
-	tlen = strlen(t);
 	
 	mbedtls_printf("%s:\n\t",heading);
 	if(format == EC_PUB_FORMAT_UNCOMPRESSED)
@@ -322,7 +320,7 @@ static int write_private_key(mbedtls_pk_context *key, int textout, int format, c
 				return ret;
 			}
 			
-			mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(grp.id);
+			const mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(grp.id);
 
 			mbedtls_printf("Private-Key: (%u bit)\n", (unsigned int)(curveinfo->bit_size));
 			if((ret = print_mpi_hex_text(&d, "priv")) != 0)
@@ -552,7 +550,7 @@ usage:
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"text: %d\n", text);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"algo: %s\n", (algo == MBEDTLS_PK_RSA ? "RSA" : "EC"));
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"rsa_bits: %d\n", rsa_keysize);
-	mbedtls_ecp_curve_info* tmpcurve;
+	const mbedtls_ecp_curve_info* tmpcurve;
 	tmpcurve = mbedtls_ecp_curve_info_from_grp_id(ec_curve);
 	if(tmpcurve != NULL)
 	{
@@ -669,12 +667,12 @@ usage:
 #if defined(MBEDTLS_ECP_C)
     if (mbedtls_pk_get_type(&key) == MBEDTLS_PK_ECKEY) {
         mbedtls_ecp_keypair* ecp = mbedtls_pk_ec(key);
-		mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(ecp->grp.id);
+		const mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(ecp->MBEDTLS_PRIVATE(grp).id);
         mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"curve: %s\n",curveinfo->name);
 
-		mbedtls_mpi_write_file("X_Q:   ", &ecp->Q.X, 16, NULL);
-		mbedtls_mpi_write_file("Y_Q:   ", &ecp->Q.Y, 16, NULL);
-		mbedtls_mpi_write_file("D:     ", &ecp->d, 16, NULL);
+		mbedtls_mpi_write_file("X_Q:   ", &ecp->MBEDTLS_PRIVATE(Q).MBEDTLS_PRIVATE(X), 16, NULL);
+		mbedtls_mpi_write_file("Y_Q:   ", &ecp->MBEDTLS_PRIVATE(Q).MBEDTLS_PRIVATE(Y), 16, NULL);
+		mbedtls_mpi_write_file("D:     ", &ecp->MBEDTLS_PRIVATE(d), 16, NULL);
     } else
 #endif
     mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"  ! key type not supported\n");

@@ -26,7 +26,7 @@
 
 int req_main(int argc, char** argv, int argi);
 
-int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, char* output_buf,
+int write_certificate_request_buffer(mbedtls_x509write_csr *req, int format, unsigned char* output_buf,
                               size_t output_buf_size, size_t* len,
                               int (*f_rng)(void *, unsigned char *, size_t),
                               void *p_rng);
