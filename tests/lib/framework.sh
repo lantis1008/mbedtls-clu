@@ -155,6 +155,30 @@ assert_csr_verify_ok() {
     assert_exit_zero "$LAST_EXIT" "$msg"
 }
 
+# ext_summary <cert.pem> [nocrit] - one sorted "Name[ critical]: values" line
+# per X.509v3 extension, for comparing tools. AKI issuer name/serial lines
+# and the "keyid:" prefix are dropped (mbedtls-clu writes the key id only).
+# nocrit drops the critical markers too.
+ext_summary() {
+    openssl_out x509 -in "$1" -noout -text | awk -v nocrit="$2" '
+        /X509v3 extensions:/ { on = 1; next }
+        /Signature Algorithm:/ { on = 0 }
+        !on { next }
+        /^            [^ ]/ {
+            if (cur != "") print cur
+            sub(/^ +/, ""); sub(/ +$/, "")
+            if (nocrit != "") sub(/: critical$/, ":")
+            cur = $0; next
+        }
+        /^                / {
+            sub(/^ +/, ""); sub(/ +$/, "")
+            if ($0 ~ /^(DirName|serial):/) next
+            sub(/^keyid:/, "")
+            cur = cur " " $0
+        }
+        END { if (cur != "") print cur }' | sort
+}
+
 # ca_db_init - sets up a fresh OpenSSL-style CA directory (index.txt,
 # index.txt.attr, serial, certs/, newcerts/) in the current directory and
 # copies in fixtures/conf/ca.cnf + the fixture CA key/cert, ready for

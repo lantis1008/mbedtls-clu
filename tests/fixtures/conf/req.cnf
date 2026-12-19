@@ -1,6 +1,5 @@
 # Fixture config for tests/cases/req/05_config_extensions_applied.sh -
-# exercises every [req]/[<dn>]/[<ext>] tag mbedtls-clu's config parser reads
-# (see src/mbedtlsclu_common.c: parse_config_file / parse_x509_extensions).
+# exercises the [req]/[<dn>]/[<ext>] keys req reads (see src/req.c).
 [req]
 distinguished_name = req_distinguished_name
 x509_extensions = v3_ext
