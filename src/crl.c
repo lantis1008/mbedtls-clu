@@ -67,8 +67,6 @@ int crl_main(int argc, char** argv, int argi)
     int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
     char buf[16000];
-    int i;
-    char *p;
     mbedtls_x509_crl crl;
     mbedtls_x509_crt cacert;
 
@@ -79,9 +77,9 @@ int crl_main(int argc, char** argv, int argi)
 	int print_nextupdate = 0;
 	int do_verify = 0;
 	int output_format = FORMAT_PEM;
-	char* crlfile_in = NULL;
-	char* crlfile_out = NULL;
-	char* cafile_in = NULL;
+	const char* crlfile_in = NULL;
+	const char* crlfile_out = NULL;
+	const char* cafile_in = NULL;
 
     /*
      * Set to sane values
@@ -90,96 +88,39 @@ int crl_main(int argc, char** argv, int argi)
 	mbedtls_x509_crt_init(&cacert);
 
 
-	if(argc < 2)
-	{
-usage:
-		mbedtls_printf(USAGE);
-		goto exit;
-	}
+	const clu_opt opts[] = {
+		{ "-in",         CLU_OPT_STR,    &crlfile_in,       0, NULL },
+		{ "-out",        CLU_OPT_STR,    &crlfile_out,      0, NULL },
+		{ "-outform",    CLU_OPT_FORMAT, &output_format,    0, NULL },
+		{ "-CAfile",     CLU_OPT_STR,    &cafile_in,        0, NULL },
+		{ "-text",       CLU_OPT_FLAG,   &text,             1, NULL },
+		{ "-noout",      CLU_OPT_FLAG,   &noout,            1, NULL },
+		{ "-issuer",     CLU_OPT_FLAG,   &print_issuer,     1, NULL },
+		{ "-lastupdate", CLU_OPT_FLAG,   &print_lastupdate, 1, NULL },
+		{ "-nextupdate", CLU_OPT_FLAG,   &print_nextupdate, 1, NULL },
+		{ "-verify",     CLU_OPT_FLAG,   &do_verify,        1, NULL },
+		{ NULL }
+	};
+	clu_opts parser = { "crl", opts, NULL, NULL, NULL, 0, 0 };
 
-	for(i = argi; i < argc; i++)
+	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
-		p = argv[i];
-
-		if(strcmp(p,"-help") == 0)
-		{
+		case CLU_OPTS_HELP:
+			clu_usage(USAGE, 1);
 			exit_code = MBEDTLS_EXIT_SUCCESS;
-			goto usage;
-		}
-		else if(strcmp(p,"-text") == 0)
-		{
-			text = 1;
-		}
-		else if(strcmp(p,"-noout") == 0)
-		{
-			noout = 1;
-		}
-		else if(strcmp(p,"-issuer") == 0)
-		{
-			print_issuer = 1;
-		}
-		else if(strcmp(p,"-lastupdate") == 0)
-		{
-			print_lastupdate = 1;
-		}
-		else if(strcmp(p,"-nextupdate") == 0)
-		{
-			print_nextupdate = 1;
-		}
-		else if(strcmp(p,"-verify") == 0)
-		{
-			do_verify = 1;
-		}
-		else if(strcmp(p,"-in") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the CRL file. Advance i
-			i += 1;
-			crlfile_in = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-out") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the output file. Advance i
-			i += 1;
-			crlfile_out = xstrdup(argv[i]);
-		}
-		else if(strcmp(p,"-outform") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the output format. Advance i
-			i += 1;
-			p = argv[i];
-			if(strcmp(p,"PEM") == 0)
-			{
-				output_format = FORMAT_PEM;
-			}
-			else if(strcmp(p,"DER") == 0)
-			{
-				output_format = FORMAT_DER;
-			}
-			else
-			{
-				goto usage;
-			}
-		}
-		else if(strcmp(p,"-CAfile") == 0 && i + 1 < argc)
-		{
-			// argv[i+1] should be the CA cert file. Advance i
-			i += 1;
-			cafile_in = xstrdup(argv[i]);
-		}
-		else
-		{
-			// unknown param
-			goto usage;
-		}
+			goto exit;
+		case CLU_OPTS_ERROR:
+			goto exit;
 	}
-
 	if(crlfile_in == NULL)
 	{
-		goto usage;
+		clu_usage(USAGE, 0);
+		goto exit;
 	}
 	if(do_verify && cafile_in == NULL)
 	{
-		goto usage;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "crl: -verify requires -CAfile\n");
+		goto exit;
 	}
 
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: crlfile_in: %s\n", crlfile_in);
