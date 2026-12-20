@@ -6,7 +6,7 @@ case_workdir_init
 # They read certificates back through x509 -subject/-nameopt, -text/-certopt,
 # -serial and -enddate/-dateopt, and show-req through req -text/-reqopt, so
 # their output must match openssl's
-steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire"
+steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire|update-db"
 for tool in ossl clu; do
     if [ "$tool" = ossl ]; then bin="$OPENSSL_BIN"; else bin="$MBEDTLS_CLU_BIN"; fi
     easyrsa_init "$tool" "$bin"
@@ -48,6 +48,11 @@ done
 grep -q 'TLS Web Client Authentication' clu.show-cert_alice.stdout || fail "show-cert should show alice's EKU"
 grep -q 'alice' clu.show-revoke.stdout || fail "show-revoke should list alice"
 grep -q 'server' clu.--days=9999_show-expire.stdout || fail "show-expire should list the server certificate"
+
+# The PKI holds the same files as openssl's: new_certs_dir copies, moved
+# aside by revoke and renew. Serials are random
+tree() { (cd "$1/keys" && find . -type f ! -name '*.old' | sed 's/[0-9A-F]\{6,\}/SERIAL/' | sort); }
+assert_eq "$(tree clu)" "$(tree ossl)" "the PKI should hold the same files as openssl's"
 
 # renew issues a new server certificate and keeps the old one aside
 LAST_CMD_DESC="easyrsa renew"

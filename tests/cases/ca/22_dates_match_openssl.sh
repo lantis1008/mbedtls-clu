@@ -31,9 +31,11 @@ sign 20250101000000Z 21000101000000Z
 # 50 is 1950, not 2050
 sign 450101000000Z 500101000000Z
 
-# Saving marks expired entries (openssl leaves that to -updatedb): only
-# the 1950 one is
+# -updatedb marks only the 1950 one expired, as openssl
+(cd ossl && run_openssl ca -config ca.cnf -updatedb)
+(cd clu && run_clu ca -config ca.cnf -updatedb)
 assert_eq "$(cut -f1 clu/index.txt | tr -d '\n')" "VVVE" "only the 1950 certificate should be marked expired"
+assert_eq "$(cut -f1 clu/index.txt | tr -d '\n')" "$(cut -f1 ossl/index.txt | tr -d '\n')" "-updatedb should match openssl"
 
 # A CRL reads both kinds of revocation date from the database. openssl
 # can't read a 4-digit one (it writes them from 2050), so that's ours only

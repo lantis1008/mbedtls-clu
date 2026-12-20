@@ -29,6 +29,8 @@
 
 #include "ca.h"
 
+#include <sys/stat.h>
+
 #define DFL_FILENAME            "keyfile.key"
 #define DFL_PASSWORD            NULL
 #define DFL_DEBUG_LEVEL         0
@@ -63,7 +65,8 @@
     "    -days +int				Number of days the cert is valid for\n"										\
     "    -extfile infile			Config file with the extensions to add\n"							\
     "    -extensions val			Extension section (override value in config file)\n"					\
-    "    -notext				Accepted; the cert is never written with text\n"										\
+    "    -notext				Don't write the cert's text ahead of it\n"										\
+    "    -outdir dir			Where to keep a copy of the cert (default: new_certs_dir)\n"				\
 	"\n\n Signing options:\n"																				\
     "    -md val				Digest to use, such as sha256\n"											\
     "    -keyfile val			The CA private key\n"														\
@@ -77,6 +80,7 @@
 	"    -crlsec +int			Seconds until the next CRL is due\n"											\
 	"    -crlexts val			CRL extension section (override value in config file)\n"					\
 	"    -revoke infile			Revoke a cert (given in file)\n"											\
+	"    -updatedb				Mark expired database entries\n"										\
 	"\n\n Parameters:\n"																					\
 	"    certreq				Certificate request to be signed (optional)\n"
 
@@ -115,6 +119,30 @@ static int opt_unsupported(void* ctx, const char* name, const char* value)
 	(void)value;
 	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: %s is not supported; set it in the config file\n", name);
 	return -1;
+}
+
+static int accept_any_ext(void* ctx, mbedtls_x509_crt const* crt, mbedtls_x509_buf const* oid, int critical,
+	const unsigned char* p, const unsigned char* end)
+{
+	(void)ctx; (void)crt; (void)oid; (void)critical; (void)p; (void)end;
+	return 0;
+}
+
+/* As openssl's write_new_certificate: X509_print's text (unless -notext), then the PEM; closes f */
+static int write_issued(FILE* f, const char* path, const mbedtls_x509_crt* crt, int notext)
+{
+	clu_nameopt compat = { 0, 0 };
+
+	clu_opt_nameopt(&compat, "-nameopt", "compat");
+	if(!notext && clu_crt_print_text(f, crt, &compat, 0) != 0)
+	{
+		if(path != NULL)
+		{
+			fclose(f);
+		}
+		return -1;
+	}
+	return clu_write_der_to(f, path, FORMAT_PEM, "CERTIFICATE", crt->raw.p, crt->raw.len);
 }
 
 int ca_main(int argc, char** argv, int argi)
@@ -182,10 +210,16 @@ int ca_main(int argc, char** argv, int argi)
 	const char* conf_default_crl_hours = NULL;
 	const char* conf_crl_extensions = NULL;
 	const char* conf_crlnumber = NULL;
+	const char* conf_new_certs_dir = NULL;
+	const char* new_certs_dir = NULL;
+	const char* conf_unique_subject = NULL;
 	
 	ca_db db;
 	char* db_dn = NULL;
 	FILE* crt_out = NULL;
+	FILE* new_out = NULL;
+	char* new_path = NULL;
+	mbedtls_x509_crt issued;
 	unsigned char* crt_buf = NULL;
 	unsigned char* crt_der = NULL;
 	size_t crt_len = 0;
@@ -206,17 +240,23 @@ int ca_main(int argc, char** argv, int argi)
 #endif
     mbedtls_x509_crt_init(&issuer_crt);
     mbedtls_x509_crt_init(&revoke_crt);
+    mbedtls_x509_crt_init(&issued);
     memset(buf, 0, 1024);
 
 	
-	// -batch, -utf8 and -notext are accepted for openssl compatibility: batch
-	// is the only mode, utf8 is not supported, and text is never written
+	// -batch and -utf8 are accepted for openssl compatibility: batch
+	// is the only mode, and utf8 is not supported
 	int ignored = 0;
+	int notext = 0;
+	int updatedb = 0;
+	const char* outdir_in = NULL;
 	const char* certreq = NULL;
 	const clu_opt opts[] = {
 		{ "-batch",      CLU_OPT_FLAG,   &ignored,          1, NULL },
 		{ "-utf8",       CLU_OPT_FLAG,   &ignored,          1, NULL },
-		{ "-notext",     CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-notext",     CLU_OPT_FLAG,   &notext,           1, NULL },
+		{ "-updatedb",   CLU_OPT_FLAG,   &updatedb,         1, NULL },
+		{ "-outdir",     CLU_OPT_STR,    &outdir_in,        0, NULL },
 		{ "-in",         CLU_OPT_STR,    &csr_infile,       0, NULL },
 		{ "-inform",     CLU_OPT_FORMAT, &input_csr_format, 0, NULL },
 		{ "-out",        CLU_OPT_STR,    &outfile,          0, NULL },
@@ -280,7 +320,7 @@ int ca_main(int argc, char** argv, int argi)
 		goto exit;
 	}
 	// Without -out the certificate or CRL goes to stdout, as with openssl
-	if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl)
+	if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl && !updatedb)
 	{
 		clu_usage(USAGE, 0);
 		goto exit;
@@ -320,6 +360,8 @@ int ca_main(int argc, char** argv, int argi)
 		conf_private_key = clu_conf_get(conf, ca_section, "private_key");
 		conf_certificate = clu_conf_get(conf, ca_section, "certificate");
 		conf_default_md = clu_conf_get(conf, ca_section, "default_md");
+		conf_new_certs_dir = clu_conf_get(conf, ca_section, "new_certs_dir");
+		conf_unique_subject = clu_conf_get(conf, ca_section, "unique_subject");
 		conf_database = clu_conf_get(conf, ca_section, "database");
 		conf_serial = clu_conf_get(conf, ca_section, "serial");
 		conf_default_days = clu_conf_get(conf, ca_section, "default_days");
@@ -436,6 +478,32 @@ int ca_main(int argc, char** argv, int argi)
 		goto exit;
 	}
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CA DB Size: %lu\n", (unsigned long)db.count);
+	/* As openssl: index.txt.attr, else the config, else yes */
+	if(db.unique_subject < 0)
+	{
+		db.unique_subject = ca_yes_no(conf_unique_subject, 1);
+	}
+
+	/*
+	 * -0.5. -updatedb: mark expired entries first, as openssl
+	 */
+	if(updatedb)
+	{
+		if(conf_database == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -updatedb needs a database in the config\n");
+			goto exit;
+		}
+		if(ca_db_update(&db) > 0 && ca_db_save(&db, 1, NULL, NULL) != 0)
+		{
+			goto exit;
+		}
+		if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl)
+		{
+			exit_code = MBEDTLS_EXIT_SUCCESS;
+			goto exit;
+		}
+	}
 	
 	
 	/*
@@ -688,6 +756,24 @@ int ca_main(int argc, char** argv, int argi)
 	else
 	{
 		// Signing a certificate
+		struct stat st;
+		new_certs_dir = (outdir_in != NULL ? outdir_in : conf_new_certs_dir);
+		if(new_certs_dir == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "there needs to be defined a directory for new certificate to be placed in\n");
+			goto exit;
+		}
+		int st_ret = stat(new_certs_dir, &st);
+		if(st_ret != 0 || !S_ISDIR(st.st_mode))
+		{
+			int err = errno;
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: %s is not a directory\n", new_certs_dir);
+			if(st_ret != 0)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s: %s\n", new_certs_dir, strerror(err));
+			}
+			goto exit;
+		}
 		// Parse serial to MPI
 		//
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Reading serial number...");
@@ -787,7 +873,7 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.0.1 Check if the subject_name is unique
 		 */
-		if(db.unique_subject != NULL && strcmp(db.unique_subject, "yes") == 0 && ca_db_subject_in_use(&db, db_dn))
+		if(db.unique_subject && ca_db_subject_in_use(&db, db_dn))
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Subject %s already found in the database (unique_subject = yes)\n", db_dn);
 			goto exit;
@@ -880,7 +966,16 @@ int ca_main(int argc, char** argv, int argi)
 			clu_err(ret, "Signing the certificate");
 			goto exit;
 		}
-		if ((crt_out = clu_open_output(outfile)) == NULL) {
+		if ((ret = mbedtls_x509_crt_parse_der_with_ext_cb(&issued, crt_der, crt_len, 1, accept_any_ext, NULL)) != 0) {
+			clu_err(ret, "Reading back the certificate");
+			goto exit;
+		}
+		{
+			char* hex = clu_serial_hex(&issued.serial);
+			new_path = clu_strcat(4, new_certs_dir, "/", hex, ".pem");
+			free(hex);
+		}
+		if ((new_out = clu_open_output(new_path)) == NULL || (crt_out = clu_open_output(outfile)) == NULL) {
 			ret = -1;
 			goto exit;
 		}
@@ -927,7 +1022,11 @@ int ca_main(int argc, char** argv, int argi)
 		 * 1.4. Writing the certificate
 		 */
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the certificate...");
-		ret = clu_write_der_to(crt_out, outfile, FORMAT_PEM, "CERTIFICATE", crt_der, crt_len);
+		ret = write_issued(new_out, new_path, &issued, notext);
+		new_out = NULL;
+		if (ret == 0) {
+			ret = write_issued(crt_out, outfile, &issued, notext);
+		}
 		crt_out = NULL;
 		if (ret != 0) {
 			goto exit;
@@ -944,12 +1043,18 @@ exit:
         fclose(crt_out);
         remove(outfile);
     }
+    if (new_out != NULL) {
+        fclose(new_out);
+        remove(new_path);
+    }
     free(crt_buf);
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
     mbedtls_x509_csr_free(&csr);
 #endif /* MBEDTLS_X509_CSR_PARSE_C */
     mbedtls_x509_crt_free(&issuer_crt);
     mbedtls_x509_crt_free(&revoke_crt);
+    mbedtls_x509_crt_free(&issued);
+    free(new_path);
     mbedtls_x509write_crt_free(&crt);
     mbedtls_pk_free(&loaded_subject_key);
     mbedtls_pk_free(&loaded_issuer_key);

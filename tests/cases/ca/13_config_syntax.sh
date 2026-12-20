@@ -10,6 +10,7 @@ printf '%s\n' \
     '' \
     '[ my_ca ]' \
     'database      = ./index.txt' \
+    'new_certs_dir = ./newcerts' \
     'serial        = ./serial' \
     'certificate   = ./ca.cert.pem' \
     'private_key   = ./ca.key.pem' \

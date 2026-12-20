@@ -24,6 +24,7 @@
 void ca_db_init(ca_db* db)
 {
 	memset(db, 0, sizeof(*db));
+	db->unique_subject = -1;
 }
 
 static void entry_free(ca_db_entry* e)
@@ -44,7 +45,6 @@ void ca_db_free(ca_db* db)
 	}
 	free(db->entries);
 	free(db->path);
-	free(db->unique_subject);
 	ca_db_init(db);
 }
 
@@ -96,9 +96,14 @@ static int load_attr(ca_db* db)
 
 	if(data == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Can't read %s: %s\n", attr, strerror(errno));
+		/* As openssl, a missing file is empty */
+		int missing = (errno == ENOENT);
+		if(!missing)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: Can't read %s: %s\n", attr, strerror(errno));
+		}
 		free(attr);
-		return -1;
+		return missing ? 0 : -1;
 	}
 	free(attr);
 
@@ -112,10 +117,7 @@ static int load_attr(ca_db* db)
 		*eq = '\0';
 		if(strcmp(clu_trim(line), "unique_subject") == 0)
 		{
-			char* value = clu_trim(eq + 1);
-			clu_str_lower(value);
-			free(db->unique_subject);
-			db->unique_subject = xstrdup(value);
+			db->unique_subject = ca_yes_no(clu_trim(eq + 1), 1);
 		}
 	}
 	free(data);
@@ -343,7 +345,42 @@ static int db_date_expired(const char* date)
 	strftime(now, sizeof(now), "%Y%m%d%H%M%S", &utc);
 
 	// Fixed-width digit strings compare chronologically
-	return strcmp(now, full) > 0;
+	return strcmp(now, full) >= 0;
+}
+
+int ca_yes_no(const char* s, int def)
+{
+	if(s == NULL)
+	{
+		return def;
+	}
+	switch(*s)
+	{
+		case 'f': case 'F': case 'n': case 'N': case '0':
+			return 0;
+		case 't': case 'T': case 'y': case 'Y': case '1':
+			return 1;
+		case 'o': case 'O':
+			return (s[1] == 'n' || s[1] == 'N') ? 1 : (s[1] == 'f' || s[1] == 'F') ? 0 : def;
+	}
+	return def;
+}
+
+size_t ca_db_update(ca_db* db)
+{
+	size_t n = 0;
+
+	for(size_t i = 0; i < db->count; i++)
+	{
+		ca_db_entry* e = &db->entries[i];
+		if(e->status[0] == 'V' && db_date_expired(e->expiration_date))
+		{
+			fprintf(stderr, "%s=Expired\n", e->serial);
+			e->status[0] = 'E';
+			n++;
+		}
+	}
+	return n;
 }
 
 /* Write content to path.new. Returns 0, or -1 (logged, nothing left behind) */
@@ -462,19 +499,13 @@ int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls
 	size_t total = 1;
 	size_t used = 0;
 	char* attr = clu_strcat(2, db->path, ".attr");
-	char* attr_content = clu_strcat(3, "unique_subject = ", (db->unique_subject ? db->unique_subject : "yes"), "\n");
+	char* attr_content = clu_strcat(3, "unique_subject = ", (db->unique_subject != 0 ? "yes" : "no"), "\n");
 	char* serial = NULL;
 	int ret = -1;
 
 	for(size_t i = 0; i < db->count; i++)
 	{
 		ca_db_entry* e = &db->entries[i];
-
-		if(e->status[0] == 'V' && db_date_expired(e->expiration_date))
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"Certificate expired with serial: %s\n", e->serial);
-			e->status[0] = 'E';
-		}
 		total += strlen(e->status) + strlen(e->expiration_date) + strlen(e->revocation_date) +
 			strlen(e->serial) + strlen(e->filename) + strlen(e->dn) + CA_DB_FIELDS;
 	}

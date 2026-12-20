@@ -39,14 +39,20 @@ typedef struct ca_db {
 	ca_db_entry* entries;
 	size_t count;
 	size_t cap;
-	char* unique_subject;
+	int unique_subject;		/* from .attr: 1 or 0, -1 if not given */
 } ca_db;
 
 void ca_db_init(ca_db* db);
 void ca_db_free(ca_db* db);
 
-/* Read path and path.attr. Every line must have 6 fields. Logs and returns -1 on error */
+/* Read path and path.attr (which may be missing). Every line must have 6 fields. Logs and returns -1 on error */
 int ca_db_load(ca_db* db, const char* path);
+
+/* openssl's parse_yes_or_no: y/t/1/on is 1, n/f/0/off is 0, else (or NULL) def */
+int ca_yes_no(const char* s, int def);
+
+/* Mark valid entries past their expiry E, logging "<serial>=Expired" as openssl. Returns how many */
+size_t ca_db_update(ca_db* db);
 
 /* Entry with this hex serial (any case), or NULL */
 ca_db_entry* ca_db_find_serial(ca_db* db, const char* serial);
@@ -56,7 +62,7 @@ int ca_db_subject_in_use(const ca_db* db, const char* dn);
 void ca_db_add(ca_db* db, const char* expiration_date, const char* serial, const char* dn);
 
 /*
- * Mark expired entries, then write the database, .attr if write_attr, and
+ * Write the database, .attr if write_attr, and
  * next_serial to serial_path if given. Every file is written to .new before
  * any is replaced; each current file is copied to .old and .new renamed over
  * it, so a complete file always exists. Returns 0 or -1.

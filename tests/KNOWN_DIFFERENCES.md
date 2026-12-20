@@ -25,8 +25,6 @@ place to record the next one found.
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
 - **Multi-valued RDNs are split.** mbedtls can't write them, so `ca`
   writes `CN=a+serialNumber=42` from a CSR as two RDNs, with a warning.
-- **`ca` marks expired database entries `E` whenever it saves.** OpenSSL
-  only does that with `-updatedb` (`ca/09`, `ca/22`).
 - **`ca -gencrl` reads 4-digit revocation dates.** OpenSSL writes one for a
   revocation from 2050 on but then can't read it back; mbedtls-clu can
   (`ca/22`).
@@ -130,8 +128,6 @@ place to record the next one found.
   certificate policies, ...) prints raw, as OpenSSL prints one it can't
   decode. A SAN `otherName` prints `othername:<unsupported>`; RSA-PSS
   parameters and explicit EC parameters aren't printed.
-- **`ca` needs `index.txt.attr` to exist.** OpenSSL treats a missing one
-  as empty. EasyRSA and Gargoyle always create it.
 - **`enc -S` still writes the `Salted__` header.** OpenSSL 3.5 writes the
   bare ciphertext when the salt is given with `-S` (the bytes after our
   header are the same), and expects it that way when decrypting with `-S`.
@@ -140,8 +136,7 @@ place to record the next one found.
 - **`x509 -certopt ext_parse` (and `req -reqopt ext_parse`) is refused.** OpenSSL prints an ASN.1 parse
   of each extension it can't decode; `ext_default`, `ext_error` and
   `ext_dump` match OpenSSL.
-- **EasyRSA commands needing utilities we don't have:** `update-db`
-  (`ca -updatedb`), `export-p12` (`pkcs12`) and `verify-cert` (`verify`) fail.
+- **EasyRSA commands needing utilities we don't have:** `export-p12` (`pkcs12`) and `verify-cert` (`verify`) fail.
   Gargoyle uses none of them. `easyrsa/03` covers the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.

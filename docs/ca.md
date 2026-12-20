@@ -41,7 +41,9 @@ and **`-revoke`**.
 | `-extfile` | `infile` | Extensions file, same tag format as an `x509_extensions` config section; replaces that section (see [config-files.md](config-files.md)) |
 | `-extensions` | `val` | The extensions section: in the `-extfile` file if given, else instead of the config's `x509_extensions` |
 | `-crl_reason` | `val` | With `-revoke`: the reason (`unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold`, `removeFromCRL`; any case). Stored in the database as openssl does and written to CRLs as a reason code |
-| `-notext` | | Accepted for compatibility; certificates are never written with text |
+| `-notext` | | Write the certificate as PEM only. Without it, as openssl, the PEM follows the certificate's text |
+| `-outdir` | `dir` | Where the copy of each certificate goes, instead of `new_certs_dir` |
+| `-updatedb` | | Mark expired database entries `E` (printing `<serial>=Expired`); alone, or before another operation |
 | `-name`, `-section` | `val` | **Always a usage error** — CA section selection is config-file-only, not exposed on the CLI |
 | `-policy` | `val` | **Always a usage error** — same as above, and see the policy-enforcement gap below |
 | `certreq` | (positional) | Alternative to `-in` for the CSR to sign |
@@ -66,7 +68,10 @@ and **`-revoke`**.
 
 `ca` expects the database file (`[CA_default] database`), serial file
 (`serial`), and `new_certs_dir` referenced by `-config` to already exist —
-it does not create a CA working directory from scratch. The database
+it does not create a CA working directory from scratch. A missing
+`index.txt.attr` is treated as empty and then written, as openssl does.
+Each certificate signed is also written to `new_certs_dir` as
+`<serial>.pem`. Expired entries are marked `E` only by `-updatedb`. The database
 format is a flat-file, tab-separated `index.txt`-equivalent (status,
 expiration date, revocation date, serial, filename, DN) — not guaranteed
 line-for-line identical to real OpenSSL's own format, but semantically
