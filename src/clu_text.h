@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
+#include "mbedtls/x509_crl.h"
 #include "clu_name.h"
 
 /* -certopt flags, openssl's X509_FLAG_* and X509V3_EXT_* values */
@@ -50,6 +51,18 @@ int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt
 
 /* Print a request as openssl's X509_REQ_print_ex, with the same flags (-reqopt). Returns 0, or -1 if out failed */
 int clu_csr_print_text(FILE* out, const mbedtls_x509_csr* csr, const clu_nameopt* opt, unsigned long reqopt);
+
+/* CLU_OPT_FN_ARG handler for -dateopt: target is an int, set for iso_8601 */
+int clu_opt_dateopt(void* ctx, const char* name, const char* value);
+
+/*
+ * "<digest> Fingerprint=AA:BB..." of der (SHA1 if digest is NULL), the digest named as given, or
+ * if canonical as openssl's EVP_MD_get0_name (SHA2-256), as crl prints it. 0, or -1 (logged)
+ */
+int clu_print_fingerprint(FILE* out, const char* prog, const unsigned char* der, size_t len, const char* digest, int canonical);
+
+/* Print a CRL as openssl's X509_CRL_print_ex. Returns 0, or -1 if out failed */
+int clu_crl_print_text(FILE* out, const mbedtls_x509_crl* crl, const clu_nameopt* opt);
 
 /* A time as openssl's ASN1_TIME_print_ex: "Jan  2 03:04:05 2027 GMT", or "2027-01-02 03:04:05Z" if iso */
 void clu_time_text(char* buf, size_t size, const mbedtls_x509_time* t, int iso);

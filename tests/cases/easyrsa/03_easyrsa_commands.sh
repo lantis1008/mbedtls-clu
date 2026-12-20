@@ -36,8 +36,7 @@ normalise() {
         -e 's/\([0-9a-fA-F][0-9a-fA-F]:\)\{3,\}[0-9a-fA-F]*/HEX/g' \
         -e 's/^\( *\)[0-9a-fA-F:]\{2,\}$/\1HEX/' "$1"
 }
-# show-crl is left out: crl -text has its own layout (KNOWN_DIFFERENCES.md)
-for step in "show-req alice" "show-cert alice" "show-cert alice full" "show-ca" "show-revoke" "--days=9999 show-expire"; do
+for step in "show-req alice" "show-cert alice" "show-cert alice full" "show-ca" "show-revoke" "show-crl" "--days=9999 show-expire"; do
     tag=$(echo "$step" | tr ' ' '_')
     normalise "ossl.$tag.stdout" > "ossl.$tag.norm"
     normalise "clu.$tag.stdout" > "clu.$tag.norm"

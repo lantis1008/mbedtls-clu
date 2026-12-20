@@ -16,7 +16,7 @@ done
 run_clu crl -in crl.pem -outform XML -out x
 assert_contains "$LAST_STDERR" "Invalid format" "a bad -outform should be reported"
 run_clu crl -in crl.pem -verify
-assert_contains "$LAST_STDERR" "requires -CAfile" "-verify without -CAfile should say why"
+assert_contains "$LAST_STDERR" "Error getting CRL issuer certificate" "-verify without -CAfile should fail as openssl"
 
 run_clu crl -help
 assert_exit_zero "$LAST_EXIT" "crl -help should exit 0"

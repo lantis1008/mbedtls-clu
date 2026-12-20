@@ -70,6 +70,7 @@
     "    -noemailDN			Leave emailAddress out of the subject\n"								\
     "    -notext				Don't write the cert's text ahead of it\n"										\
     "    -outdir dir			Where to keep a copy of the cert (default: new_certs_dir)\n"				\
+    "    -dateopt val			Accepted (rfc_822 or iso_8601): only openssl's progress messages use it\n"	\
 	"\n\n Signing options:\n"																				\
     "    -md val				Digest to use, such as sha256\n"											\
     "    -keyfile val			The CA private key\n"														\
@@ -401,8 +402,8 @@ int ca_main(int argc, char** argv, int argi)
     memset(buf, 0, 1024);
 
 	
-	// -batch and -utf8 are accepted for openssl compatibility: batch
-	// is the only mode, and utf8 is not supported
+	// Accepted for openssl compatibility: -batch (the only mode), -utf8 (not
+	// supported), and -verbose, -quiet and -dateopt, which only change messages we don't print
 	int ignored = 0;
 	int notext = 0;
 	int updatedb = 0;
@@ -414,6 +415,9 @@ int ca_main(int argc, char** argv, int argi)
 	const clu_opt opts[] = {
 		{ "-batch",      CLU_OPT_FLAG,   &ignored,          1, NULL },
 		{ "-utf8",       CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-verbose",    CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-quiet",      CLU_OPT_FLAG,   &ignored,          1, NULL },
+		{ "-dateopt",    CLU_OPT_FN_ARG, &ignored,          0, clu_opt_dateopt },
 		{ "-notext",     CLU_OPT_FLAG,   &notext,           1, NULL },
 		{ "-updatedb",   CLU_OPT_FLAG,   &updatedb,         1, NULL },
 		{ "-outdir",     CLU_OPT_STR,    &outdir_in,        0, NULL },

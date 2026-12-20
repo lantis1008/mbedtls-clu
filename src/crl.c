@@ -34,19 +34,23 @@
     "\n usage: crl [options]\n"															\
     "\n\n General options:\n"																\
     "    -help					Display this summary\n"										\
-	"    -in infile				CRL input file (PEM or DER, auto-detected)\n"				\
-	"    -out outfile			Write the CRL to a file (default: stdout)\n"			\
+	"    -in infile				CRL input file (default stdin)\n"				\
+	"    -inform PEM|DER		Input format (default PEM)\n"				\
+	"    -out outfile			Write the CRL, and its text, to a file (default: stdout)\n"			\
 	"    -outform PEM|DER		Output format for -out (default PEM)\n"						\
-	"    -noout					Don't output the CRL (only print requested fields)\n"			\
-	"\n\n CRL printing options:\n"															\
-	"    -text					Print the CRL in text form\n"								\
+	"    -noout					Don't output the CRL\n"			\
+	"\n\n CRL printing options, printed in the order given:\n"															\
 	"    -issuer				Print the issuer DN\n"										\
 	"    -crlnumber				Print the CRL number\n"										\
 	"    -lastupdate			Print the lastUpdate field\n"								\
 	"    -nextupdate			Print the nextUpdate field\n"								\
+	"    -fingerprint			Print the fingerprint (SHA1, or -<digest>)\n"		\
+	"    -text					Print the CRL in text form, into the output\n"								\
+	"    -nameopt val			How to print names, as openssl (e.g. oneline, multiline, utf8)\n" \
+	"    -dateopt val			Date format for -lastupdate/-nextupdate: rfc_822 or iso_8601\n"	\
 	"\n\n CRL verification options:\n"														\
-	"    -verify				Verify the CRL's signature (requires -CAfile)\n"			\
-	"    -CAfile infile			Trusted CA certificate (or PEM bundle) to verify against\n"
+	"    -verify				Verify the CRL's signature\n"			\
+	"    -CAfile infile			Trusted CA certificate (or PEM bundle) to verify against; implies -verify\n"
 
 #if !defined(MBEDTLS_BIGNUM_C) || !defined(MBEDTLS_ENTROPY_C) ||  \
     !defined(MBEDTLS_X509_CRL_PARSE_C) || !defined(MBEDTLS_X509_CRT_PARSE_C) || \
@@ -62,6 +66,30 @@ int crl_main(void)
     mbedtls_exit(0);
 }
 #else
+
+/* Printing options, numbered in command-line order as openssl does */
+enum { P_ISSUER, P_CRLNUMBER, P_LASTUPDATE, P_NEXTUPDATE, P_FINGERPRINT, P_COUNT };
+
+typedef struct crl_prints {
+	int order[P_COUNT];
+	int num;
+} crl_prints;
+
+static int opt_print(void* ctx, const char* name, const char* value)
+{
+	static const char* const names[P_COUNT] = { "-issuer", "-crlnumber", "-lastupdate", "-nextupdate", "-fingerprint" };
+	crl_prints* p = ctx;
+	(void)value;
+
+	for(int i = 0; i < P_COUNT; i++)
+	{
+		if(strcmp(name, names[i]) == 0)
+		{
+			p->order[i] = ++p->num;
+		}
+	}
+	return 0;
+}
 
 /* The CRL Number extension's INTEGER contents, or NULL */
 static const unsigned char* crl_number(const mbedtls_x509_crl* crl, size_t* len)
@@ -140,48 +168,103 @@ static void print_integer_hex(const unsigned char* p, size_t len)
 	free(mag);
 }
 
+static void print_update(const char* label, const mbedtls_x509_time* t, int iso)
+{
+	char buf[64];
+
+	if(t->year == 0)
+	{
+		printf("%s=NONE\n", label);
+		return;
+	}
+	clu_time_text(buf, sizeof(buf), t, iso);
+	printf("%s=%s\n", label, buf);
+}
+
+/* As openssl: the issuer's certificate from cafile, then the signature. 0 or -1 (logged) */
+static int crl_verify(const mbedtls_x509_crl* crl, const char* cafile)
+{
+	mbedtls_x509_crt ca;
+	const mbedtls_x509_crt* cur;
+	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
+	const mbedtls_md_info_t* md = mbedtls_md_info_from_type(crl->MBEDTLS_PRIVATE(sig_md));
+	int ret;
+
+	mbedtls_x509_crt_init(&ca);
+	if((ret = mbedtls_x509_crt_parse_file(&ca, cafile)) != 0)
+	{
+		clu_err(ret, "Reading -CAfile");
+		mbedtls_x509_crt_free(&ca);
+		return -1;
+	}
+	for(cur = &ca; cur != NULL && x509_name_cmp(&crl->issuer, &cur->subject) != 0; cur = cur->next);
+	if(cur == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error getting CRL issuer certificate\n");
+		mbedtls_x509_crt_free(&ca);
+		return -1;
+	}
+	ret = -1;
+	if(md != NULL && mbedtls_md(md, crl->tbs.p, crl->tbs.len, hash) == 0)
+	{
+		ret = mbedtls_pk_verify_ext(crl->MBEDTLS_PRIVATE(sig_pk), crl->MBEDTLS_PRIVATE(sig_opts),
+			(mbedtls_pk_context*)&cur->pk, crl->MBEDTLS_PRIVATE(sig_md), hash, mbedtls_md_get_size(md),
+			crl->MBEDTLS_PRIVATE(sig).p, crl->MBEDTLS_PRIVATE(sig).len);
+	}
+	mbedtls_x509_crt_free(&ca);
+	if(ret != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "verify failure\n");
+		return -1;
+	}
+	fprintf(stderr, "verify OK\n");
+	return 0;
+}
+
 int crl_main(int argc, char** argv, int argi)
 {
-    int ret = 1;
-    int exit_code = MBEDTLS_EXIT_FAILURE;
-    char buf[16000];
-    mbedtls_x509_crl crl;
-    mbedtls_x509_crt cacert;
-
+	int exit_code = MBEDTLS_EXIT_FAILURE;
+	mbedtls_x509_crl crl;
 	int text = 0;
 	int noout = 0;
-	int print_issuer = 0;
-	int print_crlnumber = 0;
-	int print_lastupdate = 0;
-	int print_nextupdate = 0;
 	int do_verify = 0;
-	int output_format = FORMAT_PEM;
-	const char* crlfile_in = NULL;
-	const char* crlfile_out = NULL;
-	const char* cafile_in = NULL;
+	int informat = FORMAT_PEM;
+	int outformat = FORMAT_PEM;
+	int iso = 0;
+	clu_nameopt nameopt = { 0, 0 };
+	crl_prints prints;
+	const char* infile = NULL;
+	const char* outfile = NULL;
+	const char* cafile = NULL;
+	const char* digest = NULL;
+	char* data = NULL;
+	size_t len;
+	int pem;
+	FILE* out = NULL;
+	int ret;
 
-    /*
-     * Set to sane values
-     */
+	memset(&prints, 0, sizeof(prints));
 	mbedtls_x509_crl_init(&crl);
-	mbedtls_x509_crt_init(&cacert);
-
 
 	const clu_opt opts[] = {
-		{ "-in",         CLU_OPT_STR,    &crlfile_in,       0, NULL },
-		{ "-out",        CLU_OPT_STR,    &crlfile_out,      0, NULL },
-		{ "-outform",    CLU_OPT_FORMAT, &output_format,    0, NULL },
-		{ "-CAfile",     CLU_OPT_STR,    &cafile_in,        0, NULL },
-		{ "-text",       CLU_OPT_FLAG,   &text,             1, NULL },
-		{ "-noout",      CLU_OPT_FLAG,   &noout,            1, NULL },
-		{ "-issuer",     CLU_OPT_FLAG,   &print_issuer,     1, NULL },
-		{ "-crlnumber",  CLU_OPT_FLAG,   &print_crlnumber,  1, NULL },
-		{ "-lastupdate", CLU_OPT_FLAG,   &print_lastupdate, 1, NULL },
-		{ "-nextupdate", CLU_OPT_FLAG,   &print_nextupdate, 1, NULL },
-		{ "-verify",     CLU_OPT_FLAG,   &do_verify,        1, NULL },
+		{ "-in",          CLU_OPT_STR,    &infile,    0, NULL },
+		{ "-inform",      CLU_OPT_FORMAT, &informat,  0, NULL },
+		{ "-out",         CLU_OPT_STR,    &outfile,   0, NULL },
+		{ "-outform",     CLU_OPT_FORMAT, &outformat, 0, NULL },
+		{ "-CAfile",      CLU_OPT_STR,    &cafile,    0, NULL },
+		{ "-text",        CLU_OPT_FLAG,   &text,      1, NULL },
+		{ "-noout",       CLU_OPT_FLAG,   &noout,     1, NULL },
+		{ "-verify",      CLU_OPT_FLAG,   &do_verify, 1, NULL },
+		{ "-issuer",      CLU_OPT_FN,     &prints,    0, opt_print },
+		{ "-crlnumber",   CLU_OPT_FN,     &prints,    0, opt_print },
+		{ "-lastupdate",  CLU_OPT_FN,     &prints,    0, opt_print },
+		{ "-nextupdate",  CLU_OPT_FN,     &prints,    0, opt_print },
+		{ "-fingerprint", CLU_OPT_FN,     &prints,    0, opt_print },
+		{ "-nameopt",     CLU_OPT_FN_ARG, &nameopt,   0, clu_opt_nameopt },
+		{ "-dateopt",     CLU_OPT_FN_ARG, &iso,       0, clu_opt_dateopt },
 		{ NULL }
 	};
-	clu_opts parser = { "crl", opts, NULL, NULL, NULL, 0, 0 };
+	clu_opts parser = { "crl", opts, clu_opt_digest, &digest, NULL, 0, 0 };
 
 	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
@@ -192,168 +275,109 @@ int crl_main(int argc, char** argv, int argi)
 		case CLU_OPTS_ERROR:
 			goto exit;
 	}
-	if(crlfile_in == NULL)
+
+	if((data = clu_read_file(infile, &len)) == NULL)
 	{
-		clu_usage(USAGE, 0);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "crl: Could not read %s\n", (infile == NULL ? "stdin" : infile));
 		goto exit;
 	}
-	if(do_verify && cafile_in == NULL)
+	/* As openssl, the input must be in -inform's format. PEM must include its NUL */
+	pem = (strstr(data, "-----BEGIN") != NULL);
+	if(pem != (informat == FORMAT_PEM) ||
+		(ret = mbedtls_x509_crl_parse(&crl, (const unsigned char*)data, (pem ? len + 1 : len))) != 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "crl: -verify requires -CAfile\n");
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not find CRL from %s\n", (infile == NULL ? "<stdin>" : infile));
 		goto exit;
 	}
 
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: crlfile_in: %s\n", crlfile_in);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: crlfile_out: %s\n", crlfile_out);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: outform: %s\n", (output_format == FORMAT_PEM ? "PEM" : "DER"));
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: noout: %d\n", noout);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: text: %d\n", text);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: verify: %d\n", do_verify);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"cl: cafile_in: %s\n", cafile_in);
+	if((do_verify || cafile != NULL) && (cafile == NULL || crl_verify(&crl, cafile) != 0))
+	{
+		if(cafile == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error getting CRL issuer certificate\n");
+		}
+		goto exit;
+	}
 
-	/*
-	 * 1.0. Load the CRL
-	 */
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Loading the CRL ...");
+	/* Fields to stdout; the text and the CRL to -out, as openssl */
+	for(int n = 1; n <= prints.num; n++)
+	{
+		for(int i = 0; i < P_COUNT; i++)
+		{
+			if(prints.order[i] != n)
+			{
+				continue;
+			}
+			switch(i)
+			{
+				case P_ISSUER:
+					ret = clu_name_print(stdout, "issuer=", &crl.issuer, &nameopt);
+					break;
+				case P_CRLNUMBER:
+				{
+					size_t num_len;
+					const unsigned char* num = crl_number(&crl, &num_len);
+					printf("crlNumber=");
+					if(num != NULL)
+					{
+						printf("0x");
+						print_integer_hex(num, num_len);
+					}
+					else
+					{
+						printf("<NONE>");
+					}
+					printf("\n");
+					ret = 0;
+					break;
+				}
+				case P_LASTUPDATE:
+					print_update("lastUpdate", &crl.this_update, iso);
+					ret = 0;
+					break;
+				case P_NEXTUPDATE:
+					print_update("nextUpdate", &crl.next_update, iso);
+					ret = 0;
+					break;
+				default:
+					ret = clu_print_fingerprint(stdout, "crl", crl.raw.p, crl.raw.len, digest, 1);
+					break;
+			}
+			if(ret != 0)
+			{
+				goto exit;
+			}
+		}
+	}
 	fflush(stdout);
 
-	ret = mbedtls_x509_crl_parse_file(&crl, crlfile_in);
-	if (ret != 0) {
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_crl_parse_file returned -0x%04x\n\n", (unsigned int) -ret);
+	if((text || !noout) && (out = clu_open_output(outfile)) == NULL)
+	{
 		goto exit;
 	}
-
-	mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-
-	if(text)
+	if(text && clu_crl_print_text(out, &crl, &nameopt) != 0)
 	{
-		ret = mbedtls_x509_crl_info(buf, sizeof(buf) - 1, "      ", &crl);
-		if (ret == -1) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_crl_info returned %d\n\n", ret);
-			goto exit;
-		}
-		mbedtls_printf("%s\n", buf);
+		goto exit;
 	}
-
-	if(print_issuer)
-	{
-		char dnbuf[512];
-		ret = mbedtls_x509_dn_gets(dnbuf, sizeof(dnbuf), &crl.issuer);
-		if (ret < 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_dn_gets returned %d\n\n", ret);
-			goto exit;
-		}
-		mbedtls_printf("issuer=%s\n", dnbuf);
-	}
-
-	if(print_crlnumber)
-	{
-		size_t len;
-		const unsigned char* num = crl_number(&crl, &len);
-		printf("crlNumber=");
-		if(num != NULL)
-		{
-			printf("0x");
-			print_integer_hex(num, len);
-		}
-		else
-		{
-			printf("<NONE>");
-		}
-		printf("\n");
-	}
-
-	if(print_lastupdate)
-	{
-		mbedtls_printf("lastUpdate=%04d-%02d-%02d %02d:%02d:%02d UTC\n",
-			crl.this_update.year, crl.this_update.mon, crl.this_update.day,
-			crl.this_update.hour, crl.this_update.min, crl.this_update.sec);
-	}
-
-	if(print_nextupdate)
-	{
-		mbedtls_printf("nextUpdate=%04d-%02d-%02d %02d:%02d:%02d UTC\n",
-			crl.next_update.year, crl.next_update.mon, crl.next_update.day,
-			crl.next_update.hour, crl.next_update.min, crl.next_update.sec);
-	}
-
-	if(do_verify)
-	{
-		mbedtls_x509_crt* cur;
-		int verify_ok = 0;
-
-		ret = mbedtls_x509_crt_parse_file(&cacert, cafile_in);
-		if (ret != 0) {
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_crt_parse_file returned -0x%04x\n\n", (unsigned int) -ret);
-			goto exit;
-		}
-
-		cur = &cacert;
-		while(cur != NULL && x509_name_cmp(&crl.issuer, &cur->subject) != 0)
-		{
-			cur = cur->next;
-		}
-
-		if(cur == NULL)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"verify failure\n  !  CRL issuer does not match any subject in -CAfile\n\n");
-		}
-		else
-		{
-			unsigned char hash[MBEDTLS_MD_MAX_SIZE];
-			size_t hash_length = 0;
-
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-			psa_algorithm_t psa_algorithm = mbedtls_md_psa_alg_from_type(crl.MBEDTLS_PRIVATE(sig_md));
-			if (psa_hash_compute(psa_algorithm, crl.tbs.p, crl.tbs.len,
-								 hash, sizeof(hash), &hash_length) != PSA_SUCCESS) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"verify failure\n  !  psa_hash_compute failed\n\n");
-				goto exit;
-			}
-#else
-			const mbedtls_md_info_t* md_info = mbedtls_md_info_from_type(crl.MBEDTLS_PRIVATE(sig_md));
-			hash_length = mbedtls_md_get_size(md_info);
-			if (mbedtls_md(md_info, crl.tbs.p, crl.tbs.len, hash) != 0) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"verify failure\n  !  mbedtls_md failed\n\n");
-				goto exit;
-			}
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
-
-			ret = mbedtls_pk_verify_ext(crl.MBEDTLS_PRIVATE(sig_pk), crl.MBEDTLS_PRIVATE(sig_opts),
-										&cur->pk, crl.MBEDTLS_PRIVATE(sig_md),
-										hash, hash_length,
-										crl.MBEDTLS_PRIVATE(sig).p, crl.MBEDTLS_PRIVATE(sig).len);
-			verify_ok = (ret == 0);
-		}
-
-		if(verify_ok)
-		{
-			fprintf(stderr, "verify OK\n");
-		}
-		else
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR,"verify failure\n");
-			goto exit;
-		}
-	}
-
-	// Without -out the CRL goes to stdout unless -noout, as with openssl
 	if(!noout)
 	{
-		if(clu_write_der_blob(crlfile_out, output_format, "X509 CRL", crl.raw.p, crl.raw.len) != 0)
+		FILE* f = out;
+		out = NULL;
+		if(clu_write_der_to(f, outfile, outformat, "X509 CRL", crl.raw.p, crl.raw.len) != 0)
 		{
 			goto exit;
 		}
 	}
-
-    exit_code = MBEDTLS_EXIT_SUCCESS;
+	exit_code = MBEDTLS_EXIT_SUCCESS;
 
 exit:
-
+	if(out != NULL && out != stdout)
+	{
+		fclose(out);
+	}
+	free(data);
 	mbedtls_x509_crl_free(&crl);
-	mbedtls_x509_crt_free(&cacert);
-
-    return exit_code;
+	return exit_code;
 }
 #endif /* MBEDTLS_BIGNUM_C && MBEDTLS_ENTROPY_C && MBEDTLS_X509_CRL_PARSE_C &&
 		MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_FS_IO && MBEDTLS_CTR_DRBG_C &&

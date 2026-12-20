@@ -146,6 +146,9 @@ static const named_oid ext_names[] = {
 	NOID(OID_CE("\x09"), "X509v3 Subject Directory Attributes"),
 	NOID(OID_CE("\x2E"), "X509v3 Freshest CRL"),
 	NOID(OID_CE("\x10"), "X509v3 Private Key Usage Period"),
+	NOID(OID_CE("\x14"), "X509v3 CRL Number"),
+	NOID(OID_CE("\x15"), "X509v3 CRL Reason Code"),
+	NOID(OID_CE("\x1B"), "X509v3 Delta CRL Indicator"),
 	NOID(OID_PE("\x01"), "Authority Information Access"),
 	NOID(OID_PE("\x0B"), "Subject Information Access"),
 	NOID(OID_PE("\x18"), "TLS Feature"),
@@ -252,6 +255,41 @@ static unsigned char* int_magnitude(const unsigned char* p, size_t n, size_t* ou
 	return m;
 }
 
+/* openssl's i2s_ASN1_INTEGER: decimal below 128 bits, else 0x and hex */
+static void print_int_string(tbuf* b, const unsigned char* p, size_t len)
+{
+	size_t n;
+	int neg;
+	unsigned char* m = int_magnitude(p, len, &n, &neg);
+	size_t bits = (n > 0 ? (n - 1) * 8 : 0);
+
+	for(unsigned char top = (n > 0 ? m[0] : 0); top != 0; top >>= 1)
+	{
+		bits++;
+	}
+	if(bits < 128)
+	{
+		mbedtls_mpi v;
+		char dec[64];
+		size_t olen;
+		mbedtls_mpi_init(&v);
+		if(mbedtls_mpi_read_binary(&v, m, n) == 0 && mbedtls_mpi_write_string(&v, 10, dec, sizeof(dec), &olen) == 0)
+		{
+			tb_printf(b, "%s%s", (neg ? "-" : ""), dec);
+		}
+		mbedtls_mpi_free(&v);
+	}
+	else
+	{
+		tb_printf(b, "%s0x", (neg ? "-" : ""));
+		for(size_t i = 0; i < n; i++)
+		{
+			tb_printf(b, "%02X", m[i]);
+		}
+	}
+	free(m);
+}
+
 static void print_serial(tbuf* b, const mbedtls_x509_buf* serial)
 {
 	size_t n;
@@ -301,6 +339,52 @@ void clu_time_text(char* buf, size_t size, const mbedtls_x509_time* t, int iso)
 	{
 		snprintf(buf, size, "%s %2d %02d:%02d:%02d %d GMT", mon, t->day, t->hour, t->min, t->sec, t->year);
 	}
+}
+
+int clu_opt_dateopt(void* ctx, const char* name, const char* value)
+{
+	(void)name;
+	if(strcasecmp(value, "rfc_822") == 0 || strcasecmp(value, "iso_8601") == 0)
+	{
+		*(int*)ctx = (strcasecmp(value, "iso_8601") == 0);
+		return 0;
+	}
+	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Invalid date format: %s\n", value);
+	return -1;
+}
+
+int clu_print_fingerprint(FILE* out, const char* prog, const unsigned char* der, size_t len, const char* digest, int canonical)
+{
+	char* upper = xstrdup(digest == NULL ? "SHA1" : digest);
+	const mbedtls_md_info_t* md;
+	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
+	unsigned char n;
+
+	clu_str_upper(upper);
+	md = mbedtls_md_info_from_string(upper);
+	free(upper);
+	if(md == NULL || mbedtls_md(md, der, len, hash) != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s: Unknown digest\n", prog);
+		return -1;
+	}
+	n = mbedtls_md_get_size(md);
+	if(canonical)
+	{
+		/* openssl's EVP_MD_get0_name: SHA2-256 rather than sha256 */
+		const char* mdname = mbedtls_md_get_name(md);
+		int sha2 = (strncmp(mdname, "SHA", 3) == 0 && strlen(mdname) == 6);
+		fprintf(out, "%s%s Fingerprint=", (sha2 ? "SHA2-" : ""), (sha2 ? mdname + 3 : strcmp(mdname, "RIPEMD160") == 0 ? "RIPEMD-160" : mdname));
+	}
+	else
+	{
+		fprintf(out, "%s Fingerprint=", (digest == NULL ? "SHA1" : digest));
+	}
+	for(unsigned char i = 0; i < n; i++)
+	{
+		fprintf(out, "%02X%c", hash[i], (i + 1 == n ? '\n' : ':'));
+	}
+	return 0;
 }
 
 static void print_time(tbuf* b, const mbedtls_x509_time* t)
@@ -964,6 +1048,37 @@ static int decode_ext(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, co
 			}
 		}
 	}
+	else if(MBEDTLS_OID_CMP(OID_CE("\x14"), oid) == 0 || MBEDTLS_OID_CMP(OID_CE("\x1B"), oid) == 0)
+	{
+		if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_INTEGER) == 0 && p + len == end && len > 0)
+		{
+			tb_indent(b, indent);
+			print_int_string(b, p, len);
+			return 0;
+		}
+	}
+	else if(MBEDTLS_OID_CMP(OID_CE("\x15"), oid) == 0)
+	{
+		static const char* const reasons[] = {
+			"Unspecified", "Key Compromise", "CA Compromise", "Affiliation Changed", "Superseded",
+			"Cessation Of Operation", "Certificate Hold", NULL, "Remove From CRL", "Privilege Withdrawn",
+			"AA Compromise"
+		};
+		int code;
+		if(mbedtls_asn1_get_enum(&p, end, &code) == 0 && p == end)
+		{
+			tb_indent(b, indent);
+			if(code >= 0 && code <= 10 && reasons[code] != NULL)
+			{
+				tb_printf(b, "%s", reasons[code]);
+			}
+			else
+			{
+				tb_printf(b, "%d", code);
+			}
+			return 0;
+		}
+	}
 	else if(MBEDTLS_OID_CMP(OID_NS("\x0D"), oid) == 0)
 	{
 		if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_IA5_STRING) == 0 && p + len == end)
@@ -1424,6 +1539,74 @@ int clu_csr_print_text(FILE* out, const mbedtls_x509_csr* csr, const clu_nameopt
 	}
 
 	if(b.len > 0 && fwrite(b.s, 1, b.len, out) != b.len)
+	{
+		ret = -1;
+	}
+	free(b.s);
+	return ret;
+}
+
+/* An Extensions SEQUENCE at p (the whole TLV, within end), titled, as X509V3_extensions_print */
+static void print_titled_exts(tbuf* b, const char* title, unsigned char* p, const unsigned char* end, int indent)
+{
+	size_t len;
+
+	if(p == NULL || p >= end ||
+		mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 || len == 0)
+	{
+		return;
+	}
+	tb_printf(b, "%*s%s:\n", indent, "", title);
+	print_ext_list(b, p, p + len, 0, indent + 4);
+}
+
+int clu_crl_print_text(FILE* out, const mbedtls_x509_crl* crl, const clu_nameopt* opt)
+{
+	tbuf b = { 0 };
+	char* name = clu_name_text(&crl->issuer, 0, opt);
+	int ret = 0;
+
+	tb_printf(&b, "Certificate Revocation List (CRL):\n");
+	if(crl->version >= 1 && crl->version <= 2)
+	{
+		tb_printf(&b, "%8sVersion %d (0x%x)\n", "", crl->version, (unsigned int)(crl->version - 1));
+	}
+	else
+	{
+		tb_printf(&b, "%8sVersion unknown (%d)\n", "", crl->version - 1);
+	}
+	tb_printf(&b, "    ");
+	print_sig_alg(&b, &crl->sig_oid);
+	tb_printf(&b, "\n%8sIssuer: %s\n%8sLast Update: ", "", name, "");
+	free(name);
+	print_time(&b, &crl->this_update);
+	tb_printf(&b, "\n%8sNext Update: ", "");
+	if(crl->next_update.year != 0)
+	{
+		print_time(&b, &crl->next_update);
+	}
+	else
+	{
+		tb_printf(&b, "NONE");
+	}
+	tb_put(&b, "\n", 1);
+	print_titled_exts(&b, "CRL extensions", crl->crl_ext.p, crl->crl_ext.p + crl->crl_ext.len, 8);
+
+	tb_printf(&b, (crl->entry.raw.len > 0 ? "Revoked Certificates:\n" : "No Revoked Certificates.\n"));
+	for(const mbedtls_x509_crl_entry* e = &crl->entry; e != NULL && e->raw.len > 0; e = e->next)
+	{
+		char* serial = clu_serial_hex(&e->serial);
+		tb_printf(&b, "    Serial Number: %s\n        Revocation Date: ", serial);
+		free(serial);
+		print_time(&b, &e->revocation_date);
+		tb_put(&b, "\n", 1);
+		print_titled_exts(&b, "CRL entry extensions", e->entry_ext.p, e->raw.p + e->raw.len, 8);
+	}
+	print_sig_alg(&b, &crl->sig_oid);
+	tb_printf(&b, "\n    Signature Value:");
+	sig_dump(&b, crl->MBEDTLS_PRIVATE(sig).p, crl->MBEDTLS_PRIVATE(sig).len, 8);
+
+	if(fwrite(b.s, 1, b.len, out) != b.len)
 	{
 		ret = -1;
 	}

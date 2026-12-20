@@ -101,42 +101,6 @@ static int opt_print(void* ctx, const char* name, const char* value)
 	return 0;
 }
 
-static int opt_dateopt(void* ctx, const char* name, const char* value)
-{
-	if(strcasecmp(value, "rfc_822") == 0 || strcasecmp(value, "iso_8601") == 0)
-	{
-		*(int*)ctx = (strcasecmp(value, "iso_8601") == 0);
-		return 0;
-	}
-	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Invalid date format: %s\n", value);
-	(void)name;
-	return -1;
-}
-
-static int print_fingerprint(FILE* out, const mbedtls_x509_crt* crt, const char* digest)
-{
-	char* upper = xstrdup(digest == NULL ? "SHA1" : digest);
-	const mbedtls_md_info_t* md;
-	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
-	unsigned char n;
-
-	clu_str_upper(upper);
-	md = mbedtls_md_info_from_string(upper);
-	free(upper);
-	if(md == NULL || mbedtls_md(md, crt->raw.p, crt->raw.len, hash) != 0)
-	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "x509: Unknown digest\n");
-		return -1;
-	}
-	n = mbedtls_md_get_size(md);
-	fprintf(out, "%s Fingerprint=", (digest == NULL ? "SHA1" : digest));
-	for(unsigned char i = 0; i < n; i++)
-	{
-		fprintf(out, "%02X%c", hash[i], (i + 1 == n ? '\n' : ':'));
-	}
-	return 0;
-}
-
 static int print_modulus(FILE* out, const mbedtls_x509_crt* crt)
 {
 	mbedtls_mpi N;
@@ -214,7 +178,7 @@ static int print_item(FILE* out, int item, const mbedtls_x509_crt* crt, const cl
 			fprintf(out, "notAfter=%s\n", buf);
 			return 0;
 		case P_FINGERPRINT:
-			return print_fingerprint(out, crt, digest);
+			return clu_print_fingerprint(out, "x509", crt->raw.p, crt->raw.len, digest, 0);
 		case P_PUBKEY:
 			return print_pubkey(out, crt);
 		case P_MODULUS:
@@ -279,7 +243,7 @@ int x509_main(int argc, char** argv, int argi)
 		{ "-checkend",    CLU_OPT_STR,    &checkend_in, 0, NULL },
 		{ "-nameopt",     CLU_OPT_FN_ARG, &nameopt,     0, clu_opt_nameopt },
 		{ "-certopt",     CLU_OPT_FN_ARG, &certopt,     0, clu_opt_certopt },
-		{ "-dateopt",     CLU_OPT_FN_ARG, &iso,         0, opt_dateopt },
+		{ "-dateopt",     CLU_OPT_FN_ARG, &iso,         0, clu_opt_dateopt },
 		{ NULL }
 	};
 	clu_opts parser = { "x509", opts, clu_opt_digest, &digest, NULL, 0, 0 };

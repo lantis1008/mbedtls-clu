@@ -72,7 +72,10 @@ assert_exit_nonzero "$LAST_EXIT" "alice should fail a CRL check"
 run_openssl verify -crl_check -CAfile chain-crl.pem "$s/clients/bob.crt"
 assert_exit_zero "$LAST_EXIT" "bob should pass a CRL check"
 
-# Gargoyle reads the CRL's next update with crl -nextupdate
-run_clu crl -in "$s/crl.pem" -nextupdate -noout
+# Gargoyle reads the CRL's next update with crl -nextupdate: openvpn.sh's
+# openssl branch (GARGOYLE_FIXES.md fix 2) needs openssl's output
+run_openssl crl -in "$s/crl.pem" -noout -nextupdate
+cp "$LAST_STDOUT" ossl.nextupdate
+run_clu crl -in "$s/crl.pem" -noout -nextupdate
 assert_exit_zero "$LAST_EXIT" "crl -nextupdate should work"
-grep -q '^nextUpdate=' "$LAST_STDOUT" || fail "crl -nextupdate should print nextUpdate=: $(cat "$LAST_STDOUT")"
+assert_files_equal "$LAST_STDOUT" ossl.nextupdate "crl -nextupdate should print what openssl does"

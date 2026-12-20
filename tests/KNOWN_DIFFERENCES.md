@@ -53,20 +53,12 @@ place to record the next one found.
   10, serialval)` call is hardcoded to base 10.
 - **`genpkey -pkeyopt ec_param_enc:explicit` is refused** (mbedtls writes
   named curves only); OpenSSL can write explicit parameters.
-- **`crl` only supports a minimal, high-value subset of real `openssl crl`'s
-  surface** — `-in`/`-out`/`-outform`/`-noout`, `-text`, `-issuer`,
-  `-lastupdate`/`-nextupdate`, `-crlnumber`, `-verify`/`-CAfile`. Deliberately out of
-  scope for now: `-inform` (mbedtls's parser auto-detects PEM/DER itself,
-  same as real OpenSSL's own documented "has no effect"); `-key`/`-keyform`
-  (only meaningful for `-gendelta`, also out of scope); `-dateopt`/
-  `-nameopt` (cosmetic text-output formatting, same as `x509 -text`);
-  `-hash`/`-hash_old`/`-fingerprint` (no matching helper/algorithm exposed
-  for a CRL-focused tool); `-CApath`/`-CAstore`/
-  `-no-CAfile`/`-no-CApath`/`-no-CAstore` (mbedtls has no hash-directory or
-  store-lookup trust model — `-CAfile` alone, optionally a concatenated PEM
-  bundle since `mbedtls_x509_crt_parse_file` already chains multiple PEM
-  certs, covers the same use case); `-badsig`/`-gendelta` (testing/delta-CRL
-  features, irrelevant to parse/display/verify).
+- **`crl` lacks `-hash`/`-hash_old`, the trust-store options and the
+  delta-CRL ones.** `-CApath`/`-CAstore`/`-no-CA*` have no mbedtls
+  equivalent (`-CAfile`, optionally a PEM bundle, covers the same use);
+  `-key`/`-keyform`/`-gendelta`/`-badsig` are for writing delta CRLs.
+- **`crl` can't read a CRL with a critical extension** (mbedtls refuses
+  it), such as a delta CRL or one with an issuing distribution point.
 - **`enc` only supports AES (128/192/256-bit) in CBC/CFB(128)/OFB/CTR**,
   not real `openssl enc`'s much larger cipher list (3DES/DES, Camellia,
   ARIA, Blowfish, CAST, ChaCha20, key-wrap ciphers — all out of scope).
@@ -94,10 +86,10 @@ place to record the next one found.
 - **With `-out`, `-text` output still goes to stdout.** When `-out` is
   omitted, `genpkey`, `dhparam`, `req`, `ca` and `crl` write to stdout as
   OpenSSL does, with `-text` output in OpenSSL's order (`genpkey`: key then
-  text; `dhparam`: text then parameters; `crl`: fields then CRL). But when
+  text; `dhparam`: text then parameters). But when
   `-out` is given, OpenSSL writes the `-text` output into that file too,
   while mbedtls-clu prints it to stdout and writes only the key or
-  parameters to the file. (`req` and `x509` write it into the file, as OpenSSL.) The text printers write straight to stdout, so
+  parameters to the file. (`req`, `x509` and `crl` write it into the file, as OpenSSL.) The text printers write straight to stdout, so
   matching this needs them to take an output stream.
 - **`req -in <csr> -x509` is not supported.** `-in` writes the request
   back out as openssl does (`req/06`), but turning it into a self-signed
@@ -150,6 +142,4 @@ place to record the next one found.
   prints the same message and issues nothing, but exits 0 (`ca/30`).
 - **A `ca` policy names only the attributes `-nameopt` knows** (see below);
   OpenSSL accepts any it has a name for, or a dotted OID.
-- **`crl -text` still uses its own layout**, not OpenSSL's; tests assert
-  its fields, not the text.
 - **`req -inform` isn't enforced**: PEM and DER are both read, as with `x509`.
