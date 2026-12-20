@@ -22,6 +22,7 @@
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
 #include "clu_conf.h"
+#include "x509write_crl.h"
 
 /* copy_extensions: none, copy (those the certificate lacks) or copyall (replacing its own) */
 #define CLU_EXT_COPY_NONE	0
@@ -66,5 +67,8 @@ int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* s
 
 /* A request's extensions: the section's, then -addext's; no defaults. The key must be set */
 int clu_x509_add_csr_extensions(mbedtls_x509write_csr* csr, const clu_ext_source* src);
+
+/* A CRL's extensions (ca crl_extensions): the section's; no defaults. issuer_crt must be set */
+int clu_x509_add_crl_extensions(clu_x509write_crl* crl, const clu_ext_source* src);
 
 #endif

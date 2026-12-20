@@ -172,14 +172,16 @@ certificate     = ./ca.cert.pem     # (informational; CA cert is actually suppli
 private_key     = ./ca.key.pem      # (informational; CA key is actually supplied via -keyfile)
 crl             = ./ca.crl.pem      # (informational; CRL output is via -out)
 default_days    = 365               # cert validity, if -days/-startdate/-enddate not given
-default_crl_days = 30               # CRL validity, if -crldays not given
+default_crl_days = 30               # CRL validity, if -crldays/-crlhours/-crlsec not given
+default_crl_hours = 0               # added to default_crl_days; one of the two must be set for -gencrl
+crlnumber       = ./crlnumber       # optional: the next CRL Number (hex), written to each CRL
 default_md      = sha256            # digest, if -md not given
 preserve        = no                # not read
 unique_subject  = yes               # not read
 policy          = policy_any        # not read (see note below)
 x509_extensions = usr_cert          # tag naming the extensions section applied to signed certs
 copy_extensions = copy              # none (default), copy or copyall: the request's extensions
-crl_extensions  = crl_ext           # not read; CRLs always carry authorityKeyIdentifier
+crl_extensions  = crl_ext           # the CRL's extensions section (-crlexts overrides)
 ```
 
 > **`policy` is not enforced.** mbedtls-clu does not read the policy
@@ -203,6 +205,12 @@ config's `x509_extensions` section. `-extensions <section>` names the
 section instead: in the `-extfile` file if one is given, else in the config.
 EasyRSA's `sign-req` passes the certificate type's extensions plus a
 `subjectAltName` this way.
+
+`crl_extensions` (or `ca -crlexts`) names the CRL's section, read from the
+config, with the same keys; there are no default key identifiers, and a
+`subjectKeyIdentifier = hash` is an error, as in OpenSSL. EasyRSA's
+`authorityKeyIdentifier = keyid,issuer:always` gives the CA's key identifier
+and its issuer and serial, as OpenSSL writes it.
 
 `copy_extensions` copies the request's extensions into the certificate, as
 OpenSSL does (`ca/27`). `copy` adds those the section didn't set. `copyall` also

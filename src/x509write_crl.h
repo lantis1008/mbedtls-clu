@@ -90,7 +90,6 @@ int clu_x509write_crl_set_extension(clu_x509write_crl *ctx,
                                         const char *oid, size_t oid_len,
                                         int critical,
                                         const unsigned char *val, size_t val_len);
-int clu_x509write_crl_set_authority_key_identifier(clu_x509write_crl *ctx);
 
 /*
    CertificateList  ::=  SEQUENCE  {

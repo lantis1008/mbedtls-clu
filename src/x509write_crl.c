@@ -87,42 +87,6 @@ int clu_x509write_crl_set_extension(clu_x509write_crl *ctx,
                                       critical, val, val_len);
 }
 
-int clu_x509write_crl_set_authority_key_identifier(clu_x509write_crl *ctx)
-{
-	int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    unsigned char buf[MBEDTLS_MPI_MAX_SIZE * 2 + 20]; /* tag, length + 2xMPI */
-    unsigned char *c = buf + sizeof(buf);
-    size_t len = 0;
-
-    memset(buf, 0, sizeof(buf));
-    MBEDTLS_ASN1_CHK_ADD(len,
-                         mbedtls_pk_write_pubkey(&c, buf, ctx->issuer_key));
-
-    ret = mbedtls_sha1(buf + sizeof(buf) - len, len,
-						buf + sizeof(buf) - 20);
-
-    if (ret != 0) {
-        return ret;
-    }
-    c = buf + sizeof(buf) - 20;
-    len = 20;
-
-    MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
-    MBEDTLS_ASN1_CHK_ADD(len,
-                         mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONTEXT_SPECIFIC | 0));
-
-    MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
-    MBEDTLS_ASN1_CHK_ADD(len,
-                         mbedtls_asn1_write_tag(&c, buf,
-                                                MBEDTLS_ASN1_CONSTRUCTED |
-                                                MBEDTLS_ASN1_SEQUENCE));
-
-    return clu_x509write_crl_set_extension(
-        ctx, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
-        MBEDTLS_OID_SIZE(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER),
-        0, buf + sizeof(buf) - len, len);
-}
-
 static int x509_write_time(unsigned char **p, unsigned char *start,
                            const char *t, size_t size)
 {
@@ -310,7 +274,7 @@ int clu_x509write_crl_der(clu_x509write_crl *ctx,
      *  crlExtensions  ::=  SEQUENCE SIZE (1..MAX) OF Extension
 	 *  Only for v2
      */
-    if (ctx->version == CLU_X509_CRL_VERSION_2) {
+    if (ctx->version == CLU_X509_CRL_VERSION_2 && ctx->extensions != NULL) {
         MBEDTLS_ASN1_CHK_ADD(len,
                              clu_x509_write_extensions(&c,
                                                            buf, ctx->extensions));

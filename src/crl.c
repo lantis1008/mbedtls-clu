@@ -41,6 +41,7 @@
 	"\n\n CRL printing options:\n"															\
 	"    -text					Print the CRL in text form\n"								\
 	"    -issuer				Print the issuer DN\n"										\
+	"    -crlnumber				Print the CRL number\n"										\
 	"    -lastupdate			Print the lastUpdate field\n"								\
 	"    -nextupdate			Print the nextUpdate field\n"								\
 	"\n\n CRL verification options:\n"														\
@@ -62,6 +63,83 @@ int crl_main(void)
 }
 #else
 
+/* The CRL Number extension's INTEGER contents, or NULL */
+static const unsigned char* crl_number(const mbedtls_x509_crl* crl, size_t* len)
+{
+	unsigned char* p = crl->crl_ext.p;
+	const unsigned char* end = p + crl->crl_ext.len;
+	size_t n;
+
+	if(crl->crl_ext.len == 0 || mbedtls_asn1_get_tag(&p, end, &n, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+	{
+		return NULL;
+	}
+	while(p < end)
+	{
+		const unsigned char* ext_end;
+		unsigned char* oid;
+		size_t oid_len;
+		int critical;
+
+		if(mbedtls_asn1_get_tag(&p, end, &n, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+		{
+			return NULL;
+		}
+		ext_end = p + n;
+		if(mbedtls_asn1_get_tag(&p, ext_end, &oid_len, MBEDTLS_ASN1_OID) != 0)
+		{
+			return NULL;
+		}
+		oid = p;
+		p += oid_len;
+		mbedtls_asn1_get_bool(&p, ext_end, &critical);
+		if(MBEDTLS_OID_CMP_RAW(MBEDTLS_OID_CRL_NUMBER, oid, oid_len) == 0)
+		{
+			if(mbedtls_asn1_get_tag(&p, ext_end, &n, MBEDTLS_ASN1_OCTET_STRING) != 0 ||
+				mbedtls_asn1_get_tag(&p, ext_end, len, MBEDTLS_ASN1_INTEGER) != 0)
+			{
+				return NULL;
+			}
+			return p;
+		}
+		p = (unsigned char*)ext_end;
+	}
+	return NULL;
+}
+
+/* As openssl's i2a_ASN1_INTEGER: the magnitude in hex, a "-" if negative */
+static void print_integer_hex(const unsigned char* p, size_t len)
+{
+	unsigned char* mag = xmalloc(len + 1);
+	size_t n = len;
+	int neg = (len > 0 && (p[0] & 0x80));
+
+	memcpy(mag, p, len);
+	if(neg)
+	{
+		/* two's complement */
+		int carry = 1;
+		for(size_t i = len; i-- > 0; )
+		{
+			int v = (unsigned char)~mag[i] + carry;
+			mag[i] = (unsigned char)v;
+			carry = v >> 8;
+		}
+	}
+	p = mag;
+	while(n > 1 && p[0] == 0)
+	{
+		p++;
+		n--;
+	}
+	printf("%s", neg ? "-" : "");
+	for(size_t i = 0; i < n; i++)
+	{
+		printf("%s%02X", (i != 0 && i % 35 == 0) ? "\\\n" : "", p[i]);
+	}
+	free(mag);
+}
+
 int crl_main(int argc, char** argv, int argi)
 {
     int ret = 1;
@@ -73,6 +151,7 @@ int crl_main(int argc, char** argv, int argi)
 	int text = 0;
 	int noout = 0;
 	int print_issuer = 0;
+	int print_crlnumber = 0;
 	int print_lastupdate = 0;
 	int print_nextupdate = 0;
 	int do_verify = 0;
@@ -96,6 +175,7 @@ int crl_main(int argc, char** argv, int argi)
 		{ "-text",       CLU_OPT_FLAG,   &text,             1, NULL },
 		{ "-noout",      CLU_OPT_FLAG,   &noout,            1, NULL },
 		{ "-issuer",     CLU_OPT_FLAG,   &print_issuer,     1, NULL },
+		{ "-crlnumber",  CLU_OPT_FLAG,   &print_crlnumber,  1, NULL },
 		{ "-lastupdate", CLU_OPT_FLAG,   &print_lastupdate, 1, NULL },
 		{ "-nextupdate", CLU_OPT_FLAG,   &print_nextupdate, 1, NULL },
 		{ "-verify",     CLU_OPT_FLAG,   &do_verify,        1, NULL },
@@ -164,6 +244,23 @@ int crl_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 		mbedtls_printf("issuer=%s\n", dnbuf);
+	}
+
+	if(print_crlnumber)
+	{
+		size_t len;
+		const unsigned char* num = crl_number(&crl, &len);
+		printf("crlNumber=");
+		if(num != NULL)
+		{
+			printf("0x");
+			print_integer_hex(num, len);
+		}
+		else
+		{
+			printf("<NONE>");
+		}
+		printf("\n");
 	}
 
 	if(print_lastupdate)

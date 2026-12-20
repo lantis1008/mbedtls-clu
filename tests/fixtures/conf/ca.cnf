@@ -15,6 +15,7 @@ serial          = ./serial
 certificate     = ./ca.cert.pem
 private_key     = ./ca.key.pem
 default_days    = 365
+default_crl_days = 30
 default_md      = sha256
 policy          = policy_any
 x509_extensions = usr_cert

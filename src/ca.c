@@ -73,6 +73,9 @@
 	"    -gencrl				Generate a new CRL\n"														\
 	"    -crl_reason val		Revocation reason, such as keyCompromise\n"														\
 	"    -crldays +int			Days until the next CRL is due\n"											\
+	"    -crlhours +int			Hours until the next CRL is due\n"											\
+	"    -crlsec +int			Seconds until the next CRL is due\n"											\
+	"    -crlexts val			CRL extension section (override value in config file)\n"					\
 	"    -revoke infile			Revoke a cert (given in file)\n"											\
 	"\n\n Parameters:\n"																					\
 	"    certreq				Certificate request to be signed (optional)\n"
@@ -128,6 +131,8 @@ int ca_main(int argc, char** argv, int argi)
 #endif
     mbedtls_x509write_cert crt;
     mbedtls_mpi serial;
+    mbedtls_mpi crlnumber;
+    clu_x509write_crl crl;
     clu_rng rng;
     const char *pers = "ca";
 	
@@ -148,6 +153,9 @@ int ca_main(int argc, char** argv, int argi)
 	const char* crtrevoke_in = NULL;
 	int gencrl = 0;
 	const char* crldays_in = NULL;
+	const char* crlhours_in = NULL;
+	const char* crlsec_in = NULL;
+	const char* crlexts_in = NULL;
 	const char* crl_reason_in = NULL;
 	const char* crl_reason = NULL;
 	const char* extfile_in = NULL;
@@ -171,6 +179,9 @@ int ca_main(int argc, char** argv, int argi)
 	const char* conf_serial = NULL;
 	const char* conf_default_days = NULL;
 	const char* conf_default_crl_days = NULL;
+	const char* conf_default_crl_hours = NULL;
+	const char* conf_crl_extensions = NULL;
+	const char* conf_crlnumber = NULL;
 	
 	ca_db db;
 	char* db_dn = NULL;
@@ -186,6 +197,8 @@ int ca_main(int argc, char** argv, int argi)
     mbedtls_pk_init(&loaded_issuer_key);
     mbedtls_pk_init(&loaded_subject_key);
     mbedtls_mpi_init(&serial);
+    mbedtls_mpi_init(&crlnumber);
+    clu_x509write_crl_init(&crl);
     clu_rng_init(&rng);
     ca_db_init(&db);
 #if defined(MBEDTLS_X509_CSR_PARSE_C)
@@ -223,6 +236,9 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-gencrl",     CLU_OPT_FLAG,   &gencrl,           1, NULL },
 		{ "-crldays",    CLU_OPT_STR,    &crldays_in,       0, NULL },
 		{ "-crl_days",   CLU_OPT_STR,    &crldays_in,       0, NULL },
+		{ "-crlhours",   CLU_OPT_STR,    &crlhours_in,      0, NULL },
+		{ "-crlsec",     CLU_OPT_STR,    &crlsec_in,        0, NULL },
+		{ "-crlexts",    CLU_OPT_STR,    &crlexts_in,       0, NULL },
 		{ "-extfile",    CLU_OPT_STR,    &extfile_in,       0, NULL },
 		{ "-extensions", CLU_OPT_STR,    &extensions_in,    0, NULL },
 		{ NULL }
@@ -308,6 +324,9 @@ int ca_main(int argc, char** argv, int argi)
 		conf_serial = clu_conf_get(conf, ca_section, "serial");
 		conf_default_days = clu_conf_get(conf, ca_section, "default_days");
 		conf_default_crl_days = clu_conf_get(conf, ca_section, "default_crl_days");
+		conf_default_crl_hours = clu_conf_get(conf, ca_section, "default_crl_hours");
+		conf_crl_extensions = clu_conf_get(conf, ca_section, "crl_extensions");
+		conf_crlnumber = clu_conf_get(conf, ca_section, "crlnumber");
 		ext_section = clu_conf_get(conf, ca_section, "x509_extensions");
 	}
 	/* As openssl: -extensions names the section, in -extfile if given; else -extfile's "extensions" key, or its default section */
@@ -491,55 +510,47 @@ int ca_main(int argc, char** argv, int argi)
 	}
 	else if(gencrl)
 	{
-		// Generate a CRL
-		clu_x509write_crl crl;
-		clu_x509write_crl_init(&crl);
-		
-		/*
-		 * 1.1. Setup the CRL
-		 */
-		clu_x509write_crl_set_version(&crl, CLU_X509_CRL_VERSION_2);
-		
-		char time_thisupdate[60];
-		char time_nextupdate[60];
-		// Calculate not_before and not_after
-		struct tm today, future;
-		const time_t ONEDAY = 24 * 60 * 60;
+		const char* crl_section = (crlexts_in != NULL ? crlexts_in : conf_crl_extensions);
+		long crl_secs = 0;
+		char time_thisupdate[16];
+		char time_nextupdate[16];
 		time_t timenow = time(NULL);
-		today = *gmtime(&timenow);
-		sprintf(time_thisupdate, "%04d%02d%02d%02d%02d%02d", today.tm_year + 1900, today.tm_mon + 1, today.tm_mday,
-				today.tm_hour, today.tm_min, today.tm_sec);
-		
-		int days = 0;
-		if(crldays_in != NULL)
+		struct tm tm;
+
+		/* As openssl: v2 only for a crl_extensions section, a crlnumber file or a revocation reason */
+		int crl_v2 = (crl_section != NULL || conf_crlnumber != NULL);
+		if(crl_section != NULL && !clu_conf_has_section(conf, crl_section))
 		{
-			// cli input
-			days = atoi(crldays_in);
-		}
-		else if(conf_default_crl_days != NULL)
-		{
-			// conf input
-			days = atoi(conf_default_crl_days);
-		}
-		else
-		{
-			days = DFL_CRL_DAYS;
-		}
-		
-		if(days == 0)
-		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -crl_days must not be 0\n");
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error checking CRL extension section %s\n", crl_section);
 			goto exit;
 		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CRL Days: %d\n",days);
-		timenow += (days * ONEDAY);
-		future = *gmtime(&timenow);
-		
-		sprintf(time_nextupdate, "%04d%02d%02d%02d%02d%02d", future.tm_year + 1900, future.tm_mon + 1, future.tm_mday,
-				future.tm_hour, future.tm_min, future.tm_sec);
-		
+		if(conf_crlnumber != NULL && ca_serial_read(conf_crlnumber, &crlnumber) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "error while loading CRL number\n");
+			goto exit;
+		}
+		if(crldays_in == NULL && crlhours_in == NULL && crlsec_in == NULL)
+		{
+			crldays_in = conf_default_crl_days;
+			crlhours_in = conf_default_crl_hours;
+		}
+		crl_secs = (crldays_in != NULL ? atol(crldays_in) * 86400L : 0) +
+			(crlhours_in != NULL ? atol(crlhours_in) * 3600L : 0) +
+			(crlsec_in != NULL ? atol(crlsec_in) : 0);
+		if(crl_secs == 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "cannot lookup how long until the next CRL is issued\n");
+			goto exit;
+		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"CRL seconds: %ld\n", crl_secs);
+		tm = *gmtime(&timenow);
+		strftime(time_thisupdate, sizeof(time_thisupdate), "%Y%m%d%H%M%S", &tm);
+		timenow += crl_secs;
+		tm = *gmtime(&timenow);
+		strftime(time_nextupdate, sizeof(time_nextupdate), "%Y%m%d%H%M%S", &tm);
+
 		clu_x509write_crl_set_validity(&crl, time_thisupdate, time_nextupdate);
-		
+
 		// Parse CA (issuer) certificate
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the CA (issuer) certificate ...");
 		fflush(stdout);
@@ -556,7 +567,7 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
+
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the issuer key ...");
 		fflush(stdout);
 
@@ -579,19 +590,38 @@ int ca_main(int argc, char** argv, int argi)
 
 		clu_x509write_crl_set_issuer_key(&crl, issuer_key);
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
+
 		clu_x509write_crl_set_md_alg(&crl, md_alg);
-		
-		if(crl.version == CLU_X509_CRL_VERSION_2)
+
+		/*
+		 * 1.1. The section's extensions, then the CRL number
+		 */
+		if(crl_section != NULL)
 		{
-			if ((ret = clu_x509write_crl_set_authority_key_identifier(&crl)) != 0) {
-				mbedtls_strerror(ret, buf, 1024);
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  clu_x509write_crl_set_authority_key_identifier "
-							   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
+			clu_ext_source crl_src;
+			memset(&crl_src, 0, sizeof(crl_src));
+			crl_src.conf = conf;
+			crl_src.section = crl_section;
+			crl_src.issuer_crt = &issuer_crt;
+			if((ret = clu_x509_add_crl_extensions(&crl, &crl_src)) != 0)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error adding CRL extensions from section %s\n", crl_section);
 				goto exit;
 			}
 		}
-		
+		if(conf_crlnumber != NULL)
+		{
+			unsigned char num[MBEDTLS_MPI_MAX_SIZE + 8];
+			unsigned char* c = num + sizeof(num);
+			int len = mbedtls_asn1_write_mpi(&c, num, &crlnumber);
+			if(len < 0 || (ret = clu_x509write_crl_set_extension(&crl, MBEDTLS_OID_CRL_NUMBER,
+				MBEDTLS_OID_SIZE(MBEDTLS_OID_CRL_NUMBER), 0, c, (size_t)len)) != 0)
+			{
+				clu_err(len < 0 ? len : ret, "Adding the CRL number");
+				goto exit;
+			}
+		}
+
 		/*
 		 * 1.2. Write revoked certificate records
 		 */
@@ -615,26 +645,45 @@ int ca_main(int argc, char** argv, int argi)
 								   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);
 					goto exit;
 				}
+				crl_v2 |= (reason >= 0);
 			}
 		}
-		
-		/*
-		 * 1.3. Writing the crl
-		 */
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the CRL...");
-		fflush(stdout);
+		clu_x509write_crl_set_version(&crl, crl_v2 ? CLU_X509_CRL_VERSION_2 : CLU_X509_CRL_VERSION_1);
 
-		if ((ret = clu_write_output(outfile, FORMAT_PEM, "X509 CRL", crl_der, &crl, &rng)) != 0) {
+		/*
+		 * 1.3. Sign in memory and open the output, then commit the next CRL number
+		 */
+		if ((ret = clu_encode_der(crl_der, &crl, &rng, &crt_buf, &crt_der, &crt_len)) != 0) {
+			clu_err(ret, "Signing the CRL");
 			goto exit;
 		}
+		if ((crt_out = clu_open_output(outfile)) == NULL) {
+			ret = -1;
+			goto exit;
+		}
+		if(conf_crlnumber != NULL)
+		{
+			if((ret = mbedtls_mpi_add_int(&crlnumber, &crlnumber, 1)) != 0)
+			{
+				clu_err(ret, "Incrementing the CRL number");
+				goto exit;
+			}
+			if((ret = ca_serial_write(conf_crlnumber, &crlnumber)) != 0)
+			{
+				goto exit;
+			}
+		}
 
+		/*
+		 * 1.4. Writing the crl
+		 */
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing the CRL...");
+		ret = clu_write_der_to(crt_out, outfile, FORMAT_PEM, "X509 CRL", crt_der, crt_len);
+		crt_out = NULL;
+		if (ret != 0) {
+			goto exit;
+		}
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");
-		
-		clu_x509write_crl_free(&crl);
-		
-		exit_code = MBEDTLS_EXIT_SUCCESS;
-		
-		goto exit;
 	}
 	else
 	{
@@ -905,6 +954,8 @@ exit:
     mbedtls_pk_free(&loaded_subject_key);
     mbedtls_pk_free(&loaded_issuer_key);
     mbedtls_mpi_free(&serial);
+    mbedtls_mpi_free(&crlnumber);
+    clu_x509write_crl_free(&crl);
     clu_rng_free(&rng);
     clu_passphrase_free(key_passin);
     free(db_dn);

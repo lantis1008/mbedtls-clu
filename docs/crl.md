@@ -25,6 +25,7 @@ mbedtls-clu crl [options]
 | `-lastupdate` | | Print the `lastUpdate` field |
 | `-nextupdate` | | Print the `nextUpdate` field |
 | `-verify` | | Verify the CRL's signature (requires `-CAfile`) |
+| `-crlnumber` | | Print the CRL Number as openssl does (`crlNumber=0x0F`, or `crlNumber=<NONE>`) |
 | `-CAfile` | `infile` | Trusted CA certificate (or a concatenated PEM bundle) to verify against |
 
 ## Examples
@@ -47,8 +48,6 @@ out of scope for now:
 - `-key`/`-keyform` (only meaningful for `-gendelta`, also out of scope)
 - `-dateopt`/`-nameopt` (cosmetic text-output formatting)
 - `-hash`/`-hash_old`/`-fingerprint`
-- `-crlnumber` (would need raw-ASN.1 extension parsing not currently
-  available in this codebase for reading; worth adding later)
 - `-CApath`/`-CAstore`/`-no-CAfile`/`-no-CApath`/`-no-CAstore` (mbedtls has
   no hash-directory/store trust model — `-CAfile` alone, optionally a
   concatenated PEM bundle, covers the same use case since

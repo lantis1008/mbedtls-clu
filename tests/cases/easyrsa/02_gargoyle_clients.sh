@@ -59,6 +59,13 @@ for crl in clu.revoked-crl.pem "$s/crl.pem"; do
     assert_eq "$(openssl_out crl -in "$crl" -noout -text | sed -n 's/^ *Serial Number: *//p' | tr '\n' ' ')" "02 " \
         "$crl should revoke alice (serial 02) only"
 done
+# Laid out as openssl's: crl_ext's AKI, v2. Each tool has its own CA key, so
+# key identifiers, serials, dates and signatures are masked
+crl_shape() {
+    openssl_out crl -in "$1" -noout -text | sed -n '/Signature Value/q;p' |
+        sed -E 's/(keyid:|serial:|Date: |Update: ).*/\1<x>/'
+}
+assert_eq "$(crl_shape "$s/crl.pem")" "$(crl_shape ossl/state/crl.pem)" "the CRL should be laid out as openssl's"
 cat "$s/ca.crt" "$s/crl.pem" > chain-crl.pem
 run_openssl verify -crl_check -CAfile chain-crl.pem "$s/clients/alice.crt"
 assert_exit_nonzero "$LAST_EXIT" "alice should fail a CRL check"

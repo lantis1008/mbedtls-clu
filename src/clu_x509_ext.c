@@ -93,11 +93,12 @@ static const named_oid ext_key_usages[] = {
 };
 
 /* What the key identifiers need: the certificate being built and its issuer */
-/* The writer is a certificate's (crt) or a request's (csr) */
+/* The writer is a certificate's (crt), a request's (csr) or a CRL's (crl) */
 typedef struct ext_ctx {
 	mbedtls_x509write_cert* crt;
 	mbedtls_x509write_csr* csr;
-	mbedtls_pk_context* subject_key;
+	clu_x509write_crl* crl;
+	mbedtls_pk_context* subject_key;	/* NULL for a CRL */
 	const mbedtls_x509_crt* issuer_crt;	/* NULL when self-signed by req */
 	int self_signed;					/* the subject key is the issuer key */
 } ext_ctx;
@@ -168,6 +169,7 @@ static int ext_set(const ext_ctx* x, const char* oid, size_t oid_len, int critic
 	const unsigned char* val, size_t len)
 {
 	int ret = (x->csr != NULL ? mbedtls_x509write_csr_set_extension(x->csr, oid, oid_len, critical, val, len) :
+		x->crl != NULL ? clu_x509write_crl_set_extension(x->crl, oid, oid_len, critical, val, len) :
 		mbedtls_x509write_crt_set_extension(x->crt, oid, oid_len, critical, val, len));
 	if(ret != 0)
 	{
@@ -304,6 +306,10 @@ static int add_subject_key_identifier(const ext_ctx* x, const ext_value* v)
 		/* openssl writes it, empty, into a request */
 		return (x->csr == NULL ? 0 : ext_set(x, MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER,
 			MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER), v->critical, (const unsigned char*)"\x04", 2));
+	}
+	if(x->subject_key == NULL)
+	{
+		return ext_error(v, "no subject details", NULL);
 	}
 #if defined(MBEDTLS_MD_CAN_SHA1)
 	{
@@ -1264,5 +1270,14 @@ int clu_x509_add_csr_extensions(mbedtls_x509write_csr* csr, const clu_ext_source
 
 	x.csr = csr;
 	x.subject_key = csr->MBEDTLS_PRIVATE(key);
+	return ext_build(&x, src);
+}
+
+int clu_x509_add_crl_extensions(clu_x509write_crl* crl, const clu_ext_source* src)
+{
+	ext_ctx x = { 0 };
+
+	x.crl = crl;
+	x.issuer_crt = src->issuer_crt;
 	return ext_build(&x, src);
 }

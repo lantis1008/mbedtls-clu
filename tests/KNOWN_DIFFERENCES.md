@@ -57,16 +57,13 @@ place to record the next one found.
   named curves only); OpenSSL can write explicit parameters.
 - **`crl` only supports a minimal, high-value subset of real `openssl crl`'s
   surface** — `-in`/`-out`/`-outform`/`-noout`, `-text`, `-issuer`,
-  `-lastupdate`/`-nextupdate`, `-verify`/`-CAfile`. Deliberately out of
+  `-lastupdate`/`-nextupdate`, `-crlnumber`, `-verify`/`-CAfile`. Deliberately out of
   scope for now: `-inform` (mbedtls's parser auto-detects PEM/DER itself,
   same as real OpenSSL's own documented "has no effect"); `-key`/`-keyform`
   (only meaningful for `-gendelta`, also out of scope); `-dateopt`/
   `-nameopt` (cosmetic text-output formatting, same as `x509 -text`);
   `-hash`/`-hash_old`/`-fingerprint` (no matching helper/algorithm exposed
-  for a CRL-focused tool); `-crlnumber` (would need to walk `crl.crl_ext`'s
-  raw ASN.1 to extract the CRL Number extension by OID — no existing
-  extension-*parsing* helper in this codebase to reuse, unlike writing;
-  worth adding later, not a permanent gap); `-CApath`/`-CAstore`/
+  for a CRL-focused tool); `-CApath`/`-CAstore`/
   `-no-CAfile`/`-no-CApath`/`-no-CAstore` (mbedtls has no hash-directory or
   store-lookup trust model — `-CAfile` alone, optionally a concatenated PEM
   bundle since `mbedtls_x509_crt_parse_file` already chains multiple PEM

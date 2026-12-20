@@ -35,6 +35,8 @@ and **`-revoke`**.
 | `-cert` | `infile` | CA certificate |
 | `-gencrl` | | Generate a new CRL instead of signing; mutually exclusive with `-revoke` |
 | `-crldays` | `+int` | Days until the generated CRL's next update is due (`-crl_days` is still accepted) |
+| `-crlhours`, `-crlsec` | `+int` | Hours and seconds added to that; with none of the three, the config's `default_crl_days` and `default_crl_hours`, one of which must be set |
+| `-crlexts` | `val` | The CRL extensions section, instead of the config's `crl_extensions` |
 | `-revoke` | `infile` | Revoke a certificate (given as a file); mutually exclusive with `-gencrl` |
 | `-extfile` | `infile` | Extensions file, same tag format as an `x509_extensions` config section; replaces that section (see [config-files.md](config-files.md)) |
 | `-extensions` | `val` | The extensions section: in the `-extfile` file if given, else instead of the config's `x509_extensions` |
@@ -50,9 +52,13 @@ and **`-revoke`**.
   `certreq`) and `-out`. Signs it into a certificate using `-keyfile`/
   `-cert`, applying the config's `x509_extensions` section (plus
   `-extfile`, if given), and appends an entry to the database.
-- **`-gencrl`**: generates a v2 CRL covering all revoked entries in the
-  database, with an authorityKeyIdentifier. The config's `crl_extensions`
-  section is not read.
+- **`-gencrl`**: generates a CRL covering all revoked entries in the
+  database, as openssl does: the `crl_extensions` section's extensions
+  (`-crlexts` names another), then a CRL Number from the `crlnumber` file,
+  which then goes up by one (kept, as `.old`, like the serial). With
+  neither, and no revocation reasons, the CRL is version 1 with no
+  extensions (`ca/28`). A `crlnumber` file named in the config must
+  exist.
 - **`-revoke <cert>`**: marks the given certificate's database entry as
   revoked (`R`). Does not take `-out`.
 
