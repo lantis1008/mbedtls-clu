@@ -24,6 +24,7 @@
 #include "mbedtls/asn1.h"
 #include "mbedtls/ecp.h"
 #include "mbedtls/oid.h"
+#include "mbedtls/platform_util.h"
 
 /* A growable string */
 typedef struct tbuf {
@@ -511,7 +512,7 @@ static size_t bit_length(const unsigned char* p, size_t n)
 	return bits;
 }
 
-static int print_rsa_key(tbuf* b, unsigned char* p, const unsigned char* end)
+static int print_rsa_key(tbuf* b, int indent, unsigned char* p, const unsigned char* end)
 {
 	size_t len;
 	size_t n_len;
@@ -529,13 +530,15 @@ static int print_rsa_key(tbuf* b, unsigned char* p, const unsigned char* end)
 	{
 		return -1;
 	}
-	tb_printf(b, "                Public-Key: (%zu bit)\n", bit_length(n_p, n_len));
-	print_bignum(b, 16, "Modulus:", n_p, n_len);
-	print_bignum(b, 16, "Exponent:", p, e_len);
+	tb_printf(b, "%*sPublic-Key: (%zu bit)\n", indent, "", bit_length(n_p, n_len));
+	print_bignum(b, indent, "Modulus:", n_p, n_len);
+	print_bignum(b, indent, "Exponent:", p, e_len);
 	return 0;
 }
 
-static int print_ec_key(tbuf* b, const mbedtls_asn1_buf* params, const unsigned char* pub, size_t pub_len)
+/* An EC key's text; priv (fixed width) is NULL for a public key */
+static int print_ec_key(tbuf* b, int indent, const mbedtls_asn1_buf* params, const unsigned char* priv, size_t priv_len,
+	const unsigned char* pub, size_t pub_len)
 {
 	static const struct { mbedtls_ecp_group_id id; const char* sn; const char* nist; } curves[] = {
 		{ MBEDTLS_ECP_DP_SECP192R1, "prime192v1", "P-192" },
@@ -566,12 +569,16 @@ static int print_ec_key(tbuf* b, const mbedtls_asn1_buf* params, const unsigned 
 	{
 		return -1;
 	}
-	tb_printf(b, "                Public-Key: (%u bit)\n", (unsigned int)info->bit_size);
-	print_labeled_buf(b, 16, "pub:", pub, pub_len);
-	tb_printf(b, "                ASN1 OID: %s\n", curves[i].sn);
+	tb_printf(b, "%*s%s: (%u bit)\n", indent, "", (priv != NULL ? "Private-Key" : "Public-Key"), (unsigned int)info->bit_size);
+	if(priv != NULL)
+	{
+		print_labeled_buf(b, indent, "priv:", priv, priv_len);
+	}
+	print_labeled_buf(b, indent, "pub:", pub, pub_len);
+	tb_printf(b, "%*sASN1 OID: %s\n", indent, "", curves[i].sn);
 	if(curves[i].nist != NULL)
 	{
-		tb_printf(b, "                NIST CURVE: %s\n", curves[i].nist);
+		tb_printf(b, "%*sNIST CURVE: %s\n", indent, "", curves[i].nist);
 	}
 	return 0;
 }
@@ -598,11 +605,11 @@ static void print_public_key(tbuf* b, const mbedtls_x509_buf* spki)
 	tb_put(b, "\n", 1);
 	if(MBEDTLS_OID_CMP(MBEDTLS_OID_PKCS1_RSA, &alg) == 0)
 	{
-		ret = print_rsa_key(b, p, p + len);
+		ret = print_rsa_key(b, 16, p, p + len);
 	}
 	else if(MBEDTLS_OID_CMP(MBEDTLS_OID_EC_ALG_UNRESTRICTED, &alg) == 0)
 	{
-		ret = print_ec_key(b, &params, p, len);
+		ret = print_ec_key(b, 16, &params, NULL, 0, p, len);
 	}
 	if(ret != 0)
 	{
@@ -1610,6 +1617,119 @@ int clu_crl_print_text(FILE* out, const mbedtls_x509_crl* crl, const clu_nameopt
 	{
 		ret = -1;
 	}
+	free(b.s);
+	return ret;
+}
+
+static int pk_pub_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	(void)rng;
+	return mbedtls_pk_write_pubkey_der((const mbedtls_pk_context*)key, buf, size);
+}
+
+static int pk_key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	(void)rng;
+	return mbedtls_pk_write_key_der((const mbedtls_pk_context*)key, buf, size);
+}
+
+/* The private parts of an RSAPrivateKey, as openssl prints them */
+static int print_rsa_private(tbuf* b, unsigned char* p, const unsigned char* end)
+{
+	static const char* const labels[] = {
+		"modulus:", "publicExponent:", "privateExponent:", "prime1:", "prime2:", "exponent1:", "exponent2:", "coefficient:"
+	};
+	unsigned char* vals[8];
+	size_t lens[8];
+	size_t len;
+	int version;
+
+	if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
+		mbedtls_asn1_get_int(&p, end, &version) != 0)
+	{
+		return -1;
+	}
+	for(int i = 0; i < 8; i++)
+	{
+		if(mbedtls_asn1_get_tag(&p, end, &lens[i], MBEDTLS_ASN1_INTEGER) != 0)
+		{
+			return -1;
+		}
+		vals[i] = p;
+		p += lens[i];
+	}
+	tb_printf(b, "Private-Key: (%zu bit, 2 primes)\n", bit_length(vals[0], lens[0]));
+	for(int i = 0; i < 8; i++)
+	{
+		print_bignum(b, 0, labels[i], vals[i], lens[i]);
+	}
+	return 0;
+}
+
+int clu_pk_print_text(FILE* out, const mbedtls_pk_context* key, int priv)
+{
+	tbuf b = { 0 };
+	unsigned char* spki_buf = NULL;
+	unsigned char* key_buf = NULL;
+	unsigned char* key_der = NULL;
+	size_t key_len = 0;
+	unsigned char* p;
+	const unsigned char* end;
+	mbedtls_asn1_buf alg;
+	mbedtls_asn1_buf params;
+	size_t len;
+	size_t pub_len;
+	int ret = -1;
+
+	if(clu_encode_der(pk_pub_der, (void*)key, NULL, &spki_buf, &p, &len) != 0)
+	{
+		return -1;
+	}
+	end = p + len;
+	if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
+		mbedtls_asn1_get_alg(&p, end, &alg, &params) != 0 || mbedtls_asn1_get_bitstring_null(&p, end, &pub_len) != 0)
+	{
+		goto exit;
+	}
+	if(priv && clu_encode_der(pk_key_der, (void*)key, NULL, &key_buf, &key_der, &key_len) != 0)
+	{
+		goto exit;
+	}
+	if(MBEDTLS_OID_CMP(MBEDTLS_OID_PKCS1_RSA, &alg) == 0)
+	{
+		ret = (priv ? print_rsa_private(&b, key_der, key_der + key_len) : print_rsa_key(&b, 0, p, p + pub_len));
+	}
+	else if(MBEDTLS_OID_CMP(MBEDTLS_OID_EC_ALG_UNRESTRICTED, &alg) == 0)
+	{
+		/* ECPrivateKey: version, then the fixed-width private value */
+		unsigned char* k = key_der;
+		const unsigned char* k_end = key_der + key_len;
+		size_t d_len = 0;
+		int version;
+		if(priv && (mbedtls_asn1_get_tag(&k, k_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
+			mbedtls_asn1_get_int(&k, k_end, &version) != 0 ||
+			mbedtls_asn1_get_tag(&k, k_end, &d_len, MBEDTLS_ASN1_OCTET_STRING) != 0))
+		{
+			goto exit;
+		}
+		ret = print_ec_key(&b, 0, &params, (priv ? k : NULL), d_len, p, pub_len);
+	}
+	if(ret == 0 && fwrite(b.s, 1, b.len, out) != b.len)
+	{
+		ret = -1;
+	}
+
+exit:
+	if(key_buf != NULL)
+	{
+		mbedtls_platform_zeroize(key_der, key_len);
+	}
+	if(b.s != NULL)
+	{
+		mbedtls_platform_zeroize(b.s, b.len);
+	}
+	free(key_buf);
+	free(spki_buf);
 	free(b.s);
 	return ret;
 }

@@ -27,3 +27,4 @@
 #include "crl.h"
 #include "enc.h"
 #include "verify.h"
+#include "pkey.h"

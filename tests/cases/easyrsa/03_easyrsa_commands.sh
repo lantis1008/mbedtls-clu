@@ -2,11 +2,11 @@
 case_workdir_init
 . "$TESTS_DIR/lib/easyrsa.sh"
 
-# EasyRSA commands beyond Gargoyle's: verify-cert, show-*, revoke, renew and show-expire.
+# EasyRSA commands beyond Gargoyle's: verify-cert, set-pass, show-*, revoke, renew and show-expire.
 # They read certificates back through x509 -subject/-nameopt, -text/-certopt,
 # -serial and -enddate/-dateopt, and show-req through req -text/-reqopt, so
 # their output must match openssl's
-steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|verify-cert bob|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire|update-db"
+steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|verify-cert bob|set-pass bob nopass|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire|update-db"
 for tool in ossl clu; do
     if [ "$tool" = ossl ]; then bin="$OPENSSL_BIN"; else bin="$MBEDTLS_CLU_BIN"; fi
     easyrsa_init "$tool" "$bin"
@@ -45,6 +45,9 @@ for step in "verify-cert bob" "show-req alice" "show-cert alice" "show-cert alic
         fail "easyrsa $step output differs from openssl's: $(diff "ossl.$tag.norm" "clu.$tag.norm" | head -20 | tr '\n' ' ')"
 done
 grep -q 'TLS Web Client Authentication' clu.show-cert_alice.stdout || fail "show-cert should show alice's EKU"
+for tool in ossl clu; do
+    head -1 "$tool/keys/private/bob.key" | grep -q 'BEGIN PRIVATE KEY' || fail "set-pass should rewrite $tool's key as PKCS#8"
+done
 grep -q 'alice' clu.show-revoke.stdout || fail "show-revoke should list alice"
 grep -q 'server' clu.--days=9999_show-expire.stdout || fail "show-expire should list the server certificate"
 

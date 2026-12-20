@@ -23,6 +23,7 @@ utility per page:
 | `crl` | [crl.md](crl.md) | `openssl crl` | CRL display and signature verification (read-only) |
 | `verify` | [verify.md](verify.md) | `openssl verify` | Certificate chain verification, with CRLs, purpose and hostname |
 | `genpkey` | [genpkey.md](genpkey.md) | `openssl genpkey` | Private key generation (RSA, EC) |
+| `pkey` | [pkey.md](pkey.md) | `openssl pkey` | Key conversion, public key extraction, text and checks (RSA, EC) |
 | `dhparam` | [dhparam.md](dhparam.md) | `openssl dhparam` | Diffie-Hellman parameter generation/validation |
 | `enc` | [enc.md](enc.md) | `openssl enc` | Symmetric file encryption/decryption |
 | `rand` | [rand.md](rand.md) | `openssl rand` | Random byte generation |

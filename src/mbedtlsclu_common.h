@@ -163,6 +163,13 @@ int clu_write_output(const char* path, int format, const char* label, clu_der_fn
 int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng);
 
 /*
+ * A private key as unencrypted PKCS#8 (PrivateKeyInfo), as openssl writes it: an EC key's
+ * parameters go in the AlgorithmIdentifier only. mbedtls-style: written at the end of buf,
+ * returns the length or a negative error
+ */
+int clu_pk_write_pkcs8_der(const mbedtls_pk_context* key, unsigned char* buf, size_t size);
+
+/*
  * Command-line options. Each utility describes its options in a clu_opt
  * table terminated by { NULL }. -help is handled by clu_parse_opts itself.
  */

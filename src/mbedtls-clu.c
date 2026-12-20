@@ -37,6 +37,7 @@
     "    ca						Mini Certificate Authority\n"									\
     "    dhparam				Generate Diffie-Hellman Parameters\n"							\
     "    genpkey				Generate Private Keys\n"											\
+    "    pkey					Public and private key processing\n"											\
     "    rand					Generate random bytes\n"										\
     "    req					Generate Certificates and Certificate Signing Requests\n"		\
     "    x509					Certificate display\n"											\
@@ -70,6 +71,7 @@ int main(int argc, char** argv)
 		{ "dhparam", dhparam_main },
 		{ "enc",     enc_main },
 		{ "genpkey", genpkey_main },
+		{ "pkey",    pkey_main },
 		{ "rand",    rand_main },
 		{ "req",     req_main },
 		{ "verify",  verify_main },

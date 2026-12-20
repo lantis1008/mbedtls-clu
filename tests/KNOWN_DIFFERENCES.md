@@ -17,9 +17,10 @@ place to record the next one found.
 
 ## Intentional gaps / design differences (not bugs — tests are written around these)
 
-- **No private-key passphrase/encryption support anywhere.** `genpkey -pass`
-  and cipher flags are rejected with an error (marked `UNSUPPORTED` in the
-  usage text); `req`/`ca` have no equivalent either.
+- **Private keys can't be written encrypted.** Encrypted keys are read
+  (`pkey -passin`, `ca -passin`), but `genpkey -pass` and cipher flags, and
+  `pkey`'s cipher options and `-passout`, are rejected with an error;
+  `req -keyout` has no equivalent either.
 - **`ca -crl_hold`, `-crl_compromise` and `-crl_CA_compromise` are not
   supported** (`-crl_reason` is, `ca/23`).
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
@@ -67,6 +68,10 @@ place to record the next one found.
 - **`verify` reports a non-CA issuer, or an exceeded path length, as error 20**
   ("unable to get local issuer certificate"): mbedtls won't build that chain,
   where openssl builds it and reports 24 or 25.
+- **`pkey` handles RSA and EC keys only, and doesn't prompt for a pass
+  phrase** (`-passin` is needed). `-ec_conv_form compressed`/`hybrid` and
+  `-ec_param_enc explicit` are refused: mbedtls writes uncompressed points and
+  named curves only.
 - **`enc` only supports AES (128/192/256-bit) in CBC/CFB(128)/OFB/CTR**,
   not real `openssl enc`'s much larger cipher list (3DES/DES, Camellia,
   ARIA, Blowfish, CAST, ChaCha20, key-wrap ciphers — all out of scope).

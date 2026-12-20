@@ -407,6 +407,105 @@ int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* n
 	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(issuer), name);
 }
 
+int clu_pk_write_pkcs8_der(const mbedtls_pk_context* key, unsigned char* buf, size_t size)
+{
+	unsigned char* scratch = xmalloc(size);
+	unsigned char* c = buf + size;
+	unsigned char* p;
+	const unsigned char* end;
+	unsigned char* alg;
+	size_t alg_len;
+	size_t len = 0;
+	size_t l;
+	int ret;
+
+	/* The AlgorithmIdentifier is the public key's */
+	if((ret = mbedtls_pk_write_pubkey_der(key, scratch, size)) < 0)
+	{
+		goto exit;
+	}
+	p = scratch + size - ret;
+	end = scratch + size;
+	if(mbedtls_asn1_get_tag(&p, end, &l, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+	{
+		ret = MBEDTLS_ERR_ASN1_INVALID_DATA;
+		goto exit;
+	}
+	alg = p;
+	if(mbedtls_asn1_get_tag(&p, end, &l, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+	{
+		ret = MBEDTLS_ERR_ASN1_INVALID_DATA;
+		goto exit;
+	}
+	alg_len = (size_t)(p + l - alg);
+	if(alg_len > size)
+	{
+		ret = MBEDTLS_ERR_ASN1_BUF_TOO_SMALL;
+		goto exit;
+	}
+	memmove(scratch, alg, alg_len);
+	alg = scratch;
+
+	/* The traditional key goes in the OCTET STRING; for EC, less its [0] parameters */
+	if((ret = mbedtls_pk_write_key_der(key, scratch + alg_len, size - alg_len)) < 0)
+	{
+		goto exit;
+	}
+	p = scratch + size - ret;
+	end = scratch + size;
+	if(mbedtls_pk_get_type(key) == MBEDTLS_PK_ECKEY)
+	{
+		unsigned char* fields[4];
+		size_t field_len[4];
+		int n = 0;
+		if(mbedtls_asn1_get_tag(&p, end, &l, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+		{
+			ret = MBEDTLS_ERR_ASN1_INVALID_DATA;
+			goto exit;
+		}
+		while(p < end && n < 4)
+		{
+			unsigned char* start = p;
+			p++;
+			if(mbedtls_asn1_get_len(&p, end, &l) != 0)
+			{
+				ret = MBEDTLS_ERR_ASN1_INVALID_DATA;
+				goto exit;
+			}
+			p += l;
+			if(*start != (MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED | 0))
+			{
+				fields[n] = start;
+				field_len[n++] = (size_t)(p - start);
+			}
+		}
+		while(n > 0)
+		{
+			n--;
+			MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_raw_buffer(&c, buf, fields[n], field_len[n]));
+		}
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	}
+	else
+	{
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_raw_buffer(&c, buf, p, (size_t)(end - p)));
+	}
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_OCTET_STRING));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_raw_buffer(&c, buf, alg, alg_len));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_int(&c, buf, 0));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	ret = (int)len;
+
+cleanup:
+exit:
+	mbedtls_platform_zeroize(scratch, size);
+	free(scratch);
+	return ret;
+}
+
 int clu_encode_der(clu_der_fn fn, void* obj, clu_rng* rng, unsigned char** buf, unsigned char** der, size_t* len)
 {
 	size_t size = CLU_OUTPUT_START_SIZE;

@@ -23,6 +23,7 @@
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
 #include "mbedtls/x509_crl.h"
+#include "mbedtls/pk.h"
 #include "clu_name.h"
 
 /* -certopt flags, openssl's X509_FLAG_* and X509V3_EXT_* values */
@@ -60,6 +61,9 @@ int clu_opt_dateopt(void* ctx, const char* name, const char* value);
  * if canonical as openssl's EVP_MD_get0_name (SHA2-256), as crl prints it. 0, or -1 (logged)
  */
 int clu_print_fingerprint(FILE* out, const char* prog, const unsigned char* der, size_t len, const char* digest, int canonical);
+
+/* Print a key as openssl's pkey -text (priv) or -text_pub. Returns 0, or -1 if it can't be printed */
+int clu_pk_print_text(FILE* out, const mbedtls_pk_context* key, int priv);
 
 /* Print a CRL as openssl's X509_CRL_print_ex. Returns 0, or -1 if out failed */
 int clu_crl_print_text(FILE* out, const mbedtls_x509_crl* crl, const clu_nameopt* opt);
