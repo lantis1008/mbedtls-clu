@@ -137,6 +137,8 @@ int clu_x509_string_to_names(mbedtls_asn1_named_data** head, const char* name);
 int clu_x509write_csr_set_subject_name(mbedtls_x509write_csr* csr, const char* name);
 int clu_x509write_crt_set_subject_name(mbedtls_x509write_cert* crt, const char* name);
 int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* name);
+/* mbedtls_x509write_crt_set_serial, but a zero serial is written as 0 (mbedtls writes an empty INTEGER) */
+int clu_x509write_crt_set_serial(mbedtls_x509write_cert* crt, const mbedtls_mpi* serial);
 
 /*
  * Output writing. A clu_der_fn writes obj's DER encoding at the END of buf

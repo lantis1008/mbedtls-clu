@@ -30,6 +30,7 @@ mbedtls-clu genpkey [options]
 | Option | Applies to | Description |
 |---|---|---|
 | `rsa_keygen_bits:<bits>` | `-algorithm rsa` | RSA key size; default 2048 |
+| `rsa_keygen_pubexp:<value>` | `-algorithm rsa` | Public exponent, decimal or `0x` hex, odd; default 65537 |
 | `ec_paramgen_curve:<curve>` (or `group:<curve>`) | `-algorithm ec` | EC curve, **required**: OpenSSL's names (`prime256v1`, `P-256`, `secp384r1`, `brainpoolP256r1`, ...), in any case, or mbedtls's (`secp256r1`), which OpenSSL's `genpkey` refuses |
 | `ec_param_enc:named_curve` | `-algorithm ec` | Accepted; `explicit` is refused, since mbedtls writes named curves only |
 

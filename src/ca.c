@@ -1141,7 +1141,7 @@ int ca_main(int argc, char** argv, int argi)
 		mbedtls_x509write_crt_set_version(&crt, version);
 		mbedtls_x509write_crt_set_md_alg(&crt, md_alg);
 
-		ret = mbedtls_x509write_crt_set_serial(&crt, &serial);
+		ret = clu_x509write_crt_set_serial(&crt, &serial);
 		if (ret != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509write_crt_set_serial "

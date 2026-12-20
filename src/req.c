@@ -63,7 +63,7 @@
     "    -x509					Output an X.509 certificate structure (Default: Version 3) instead of a cert request\n"					\
     "    -x509v1				Output an X.509 certificate structure in version 1 format. Implies -x509\n"								\
     "    -days +int				Number of days the cert is valid for\n"																	\
-    "    -set_serial val		Serial number to use\n"																					\
+    "    -set_serial val		Serial number to use (decimal or 0x hex)\n"																					\
     "\n"																																\
     "    -subj val				Set or modify subject of request or cert\n"																\
     "    -extensions val		Cert or request extension section (override value in config file)\n"									\
@@ -72,7 +72,8 @@
 	"\n\n Key and signing options:\n"																									\
     "    -key val				Key for signing\n"																						\
     "    -passin val			Private key pass phrase source (pass:, file: or env:)\n"															\
-    "    -newkey val			Generate a new key: rsa[:<nbits>] or ec:<paramfile>\n"								\
+    "    -newkey val			Generate a new key: rsa[:<nbits>], <nbits> or ec[:<paramfile>]\n"								\
+    "    -pkeyopt opt:val		Key generation option: rsa_keygen_bits, rsa_keygen_pubexp, ec_paramgen_curve...\n"			\
     "    -keyout outfile		File to write private key to\n"																			\
     "    -passout val		New key pass phrase source (pass:, file: or env:); the key is AES-256 encrypted\n"																			\
     "    -nodes, -noenc		Don't encrypt the new key\n"																			\
@@ -83,6 +84,7 @@
 	"    -text					Text form of the request or certificate, ahead of it in the output\n"	\
 	"    -reqopt val			Various request text options, as -certopt\n"																\
 	"    -subject				Print the subject, to the output before the request or cert\n"								\
+	"    -verify					Verify the self-signature on the request\n"										\
 	"    -nameopt val			How to print names, as openssl (e.g. oneline, multiline, utf8)\n"				\
 	"    -*						Message Digest (MD) (default SHA256)\n"																	\
 	"								possible values:\n"																					\
@@ -201,6 +203,7 @@ static char* convert_openssl_subj_to_mbedtls_subj(const char* subj)
 /* -subject (with openssl, on the output stream), then the request or cert unless -noout */
 /* What req prints ahead of the request or certificate, in openssl's order: -text, then -subject */
 typedef struct req_print {
+	int verify;
 	int text;
 	unsigned long reqopt;
 	int subject;
@@ -249,16 +252,38 @@ static int req_output(const char* outfile, int format, const char* label, const 
 	return 0;
 }
 
+/* -verify, as openssl: OK on stdout ahead of any output, failure on stderr. 0 if it verifies */
+static int req_verify(int ok)
+{
+	if(!ok)
+	{
+		fprintf(stderr, "Certificate request self-signature verify failure\n");
+		return -1;
+	}
+	printf("Certificate request self-signature verify OK\n");
+	return (fflush(stdout) == 0 ? 0 : -1);
+}
+
 /* -in: show an existing request, and write it out unless -noout */
 static int req_show(const char* infile, int noout, const char* outfile, int format, const req_print* pr)
 {
 	mbedtls_x509_csr csr;
+	int ok;
 	int ret;
 
 	mbedtls_x509_csr_init(&csr);
 	if((ret = clu_csr_parse_file(&csr, infile)) != 0)
 	{
 		clu_err(ret, "Loading the certificate request");
+		goto exit;
+	}
+	/* As openssl, a bad signature is warned about whenever a request is read */
+	if(!(ok = (clu_csr_verify(&csr) == 0)))
+	{
+		fprintf(stderr, "Warning: CSR self-signature does not match the contents\n");
+	}
+	if(pr->verify && (ret = req_verify(ok)) != 0)
+	{
 		goto exit;
 	}
 	ret = req_output(outfile, format, "CERTIFICATE REQUEST", csr.raw.p, csr.raw.len, noout, &csr, NULL, pr);
@@ -513,38 +538,156 @@ static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
 	return 0;
 }
 
+/* -pkeyopt options, in order */
+#define REQ_MAX_PKEYOPTS 32
+typedef struct req_pkeyopts {
+	const char* v[REQ_MAX_PKEYOPTS];
+	int n;
+} req_pkeyopts;
+
+static int req_opt_pkeyopt(void* ctx, const char* name, const char* value)
+{
+	req_pkeyopts* o = ctx;
+	(void)name;
+	if(o->n >= REQ_MAX_PKEYOPTS)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Too many -pkeyopt options\n");
+		return -1;
+	}
+	o->v[o->n++] = value;
+	return 0;
+}
+
+/* -set_serial, as openssl's: decimal or 0x hex. mbedtls can't write a negative serial */
+static int req_opt_serial(void* ctx, const char* name, const char* value)
+{
+	const char* p = value + (value[0] == '-');
+	int hex = (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'));
+	const char* d = p + (hex ? 2 : 0);
+	(void)name;
+
+	if(*d == '\0' || strspn(d, (hex ? "0123456789abcdefABCDEF" : "0123456789")) != strlen(d))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -set_serial value: %s\n", value);
+		return -1;
+	}
+	if(value[0] == '-')
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: A negative -set_serial is not supported: mbedtls writes non-negative serials\n");
+		return -1;
+	}
+	*(const char**)ctx = value;
+	return 0;
+}
+
+/* One -pkeyopt for algo, as openssl: 0; -1 if it isn't algo's or can't be read (openssl's "Key parameter error") */
+static int req_pkeyopt(mbedtls_pk_type_t algo, const char* opt, long* bits, int* exp, mbedtls_ecp_group_id* curve, int* curve_bad)
+{
+	const char* v = strchr(opt, ':');
+	size_t klen;
+
+	if(v == NULL)
+	{
+		return -1;
+	}
+	klen = (size_t)(v++ - opt);
+#define KEY_IS(k) (klen == strlen(k) && strncmp(opt, k, klen) == 0)
+	if(algo == MBEDTLS_PK_RSA && KEY_IS("rsa_keygen_bits"))
+	{
+		char* end;
+		long b = strtol(v, &end, 10);
+		if(*v == '\0' || *end != '\0' || b <= 0)
+		{
+			return -1;
+		}
+		*bits = b;
+	}
+	else if(algo == MBEDTLS_PK_RSA && KEY_IS("rsa_keygen_pubexp"))
+	{
+		return genpkey_parse_pubexp(v, exp);
+	}
+	else if(algo == MBEDTLS_PK_RSA && KEY_IS("rsa_keygen_primes"))
+	{
+		/* mbedtls makes 2-prime keys; others fail at generation, as an unsupported count does in openssl */
+		*exp = (strcmp(v, "2") == 0 ? *exp : -1);
+	}
+	else if(algo == MBEDTLS_PK_ECKEY && (KEY_IS("ec_paramgen_curve") || KEY_IS("group")))
+	{
+		const clu_curve* c = clu_curve_by_name(v);
+		*curve = (c != NULL ? c->id : MBEDTLS_ECP_DP_NONE);
+		*curve_bad = (c == NULL);
+	}
+	else if(algo == MBEDTLS_PK_ECKEY && KEY_IS("ec_param_enc"))
+	{
+		if(strcmp(v, "explicit") == 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: ec_param_enc:explicit is not supported (keys are written with a named curve)\n");
+			*curve_bad = 1;
+		}
+		else if(strcmp(v, "named_curve") != 0)
+		{
+			return -1;
+		}
+	}
+	else
+	{
+		return -1;
+	}
+#undef KEY_IS
+	return 0;
+}
+
 /*
- * -newkey rsa[:bits] or ec:<paramfile>: generate the key, write it to keyout
- * and leave it in key. Without bits RSA uses default_bits, else 2048
+ * -newkey rsa[:bits], <bits>, ec[:<paramfile>] (any case), then -pkeyopt:
+ * generate the key, write it to keyout and leave it in key. RSA without bits
+ * uses default_bits, else 2048
  */
-static int req_newkey(const char* spec, const char* default_bits, const char* keyout, int encrypt, const char* pass,
-                      mbedtls_pk_context* key, clu_rng* rng)
+static int req_newkey(const char* spec, const char* default_bits, const req_pkeyopts* pkeyopts, const char* keyout,
+                      int encrypt, const char* pass, mbedtls_pk_context* key, clu_rng* rng)
 {
 	const char* colon = strchr(spec, ':');
 	size_t alg_len = (colon == NULL ? strlen(spec) : (size_t)(colon - spec));
+	mbedtls_pk_type_t algo;
+	long bits = 0;
+	int exp = 0;
+	mbedtls_ecp_group_id curve = MBEDTLS_ECP_DP_NONE;
+	int curve_from_file = 0;
+	int curve_bad = 0;
 
-	if(alg_len == 3 && strncmp(spec, "rsa", 3) == 0)
+	if(spec[0] != '\0' && strspn(spec, "0123456789") == strlen(spec))
+	{
+		algo = MBEDTLS_PK_RSA;
+		colon = spec - 1;
+	}
+	else if(alg_len == 3 && strncasecmp(spec, "rsa", 3) == 0)
+	{
+		algo = MBEDTLS_PK_RSA;
+	}
+	else if(alg_len == 2 && strncasecmp(spec, "ec", 2) == 0)
+	{
+		algo = MBEDTLS_PK_ECKEY;
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey value: %s (use rsa[:bits] or ec[:paramfile])\n", spec);
+		return -1;
+	}
+
+	if(algo == MBEDTLS_PK_RSA)
 	{
 		const char* size = (colon != NULL ? colon + 1 : (default_bits != NULL ? default_bits : "2048"));
 		char* end;
-		long bits = strtol(size, &end, 10);
+		bits = strtol(size, &end, 10);
 		if(*size == '\0' || *end != '\0' || bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %s\n", MBEDTLS_MPI_MAX_BITS, size);
 			return -1;
 		}
-		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Generating a %ld bit RSA key ...\n", bits);
-		if(genpkey_generate(key, MBEDTLS_PK_RSA, (int)bits, MBEDTLS_ECP_DP_NONE, rng) != 0)
-		{
-			return -1;
-		}
 	}
-#if defined(MBEDTLS_ECP_C)
-	else if(alg_len == 2 && strncmp(spec, "ec", 2) == 0 && colon != NULL)
+	else if(colon != NULL)
 	{
-		mbedtls_ecp_group_id grp_id;
-		/* As openssl: a PEM parameter file */
-		int ret = clu_ec_params_read(colon + 1, FORMAT_PEM, &grp_id);
+		/* As openssl: a PEM parameter file, whose curve wins over -pkeyopt */
+		int ret = clu_ec_params_read(colon + 1, FORMAT_PEM, &curve);
 		if(ret != 0)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, (ret == CLU_EC_ENOFILE ? "Cannot open parameter file %s\n" :
@@ -552,17 +695,47 @@ static int req_newkey(const char* spec, const char* default_bits, const char* ke
 			clu_ec_params_hint(ret);
 			return -1;
 		}
-		if(genpkey_generate(key, MBEDTLS_PK_ECKEY, 0, grp_id, rng) != 0)
+		curve_from_file = 1;
+	}
+
+	for(int i = 0; i < pkeyopts->n; i++)
+	{
+		mbedtls_ecp_group_id c = curve;
+		if(req_pkeyopt(algo, pkeyopts->v[i], &bits, &exp, &c, &curve_bad) != 0)
 		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Key parameter error \"%s\"\n", pkeyopts->v[i]);
+			return -1;
+		}
+		if(!curve_from_file)
+		{
+			curve = c;
+		}
+		else
+		{
+			curve_bad = 0;
+		}
+	}
+
+	if(algo == MBEDTLS_PK_RSA)
+	{
+		if(bits < 1024 || bits > MBEDTLS_MPI_MAX_BITS)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Invalid -newkey RSA size (1024 to %d): %ld\n", MBEDTLS_MPI_MAX_BITS, bits);
+			return -1;
+		}
+		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO, "  . Generating a %ld bit RSA key ...\n", bits);
+		if(exp < 0 || genpkey_generate(key, MBEDTLS_PK_RSA, (int)bits, exp, MBEDTLS_ECP_DP_NONE, rng) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Error generating rsa key\n");
 			return -1;
 		}
 	}
-#endif
-	else
+	else if(curve == MBEDTLS_ECP_DP_NONE || curve_bad || genpkey_generate(key, MBEDTLS_PK_ECKEY, 0, 0, curve, rng) != 0)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey value: %s (use rsa[:bits] or ec:paramfile)\n", spec);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Error generating ec key\n");
 		return -1;
 	}
+
 	/* As openssl: AES-256-CBC unless -nodes; its pass phrase is asked for here, after generating */
 	if(encrypt && pass == NULL)
 	{
@@ -592,10 +765,17 @@ static int req_build_crt(mbedtls_x509write_cert* crt, mbedtls_pk_context* key, c
 	}
 	if(serialin != NULL)
 	{
-		if((ret = mbedtls_mpi_read_string(serial, 10, serialin)) != 0)
+		int hex = (serialin[0] == '0' && (serialin[1] == 'x' || serialin[1] == 'X'));
+		if((ret = mbedtls_mpi_read_string(serial, (hex ? 16 : 10), serialin + (hex ? 2 : 0))) != 0)
 		{
 			clu_err(ret, "Reading -set_serial");
 			return ret;
+		}
+		if(mbedtls_mpi_size(serial) > MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -set_serial is longer than %d bytes, which mbedtls can't write\n",
+				MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN);
+			return -1;
 		}
 	}
 	else if((ret = clu_random_serial(serial, rng)) != 0)
@@ -621,7 +801,7 @@ static int req_build_crt(mbedtls_x509write_cert* crt, mbedtls_pk_context* key, c
 	}
 	mbedtls_x509write_crt_set_version(crt, version);
 	mbedtls_x509write_crt_set_md_alg(crt, md_alg);
-	if((ret = mbedtls_x509write_crt_set_serial(crt, serial)) != 0)
+	if((ret = clu_x509write_crt_set_serial(crt, serial)) != 0)
 	{
 		clu_err(ret, "Setting the serial");
 		return ret;
@@ -678,7 +858,8 @@ int req_main(int argc, char** argv, int argi)
 	int print_subject = 0;
 	clu_nameopt nameopt = { 0, 0 };
 	unsigned long reqopt = 0;
-	req_print pr;
+	req_print pr = { 0 };
+	req_pkeyopts pkeyopts = { { NULL }, 0 };
 	int version = DFL_VERSION;
 	unsigned char* der_buf = NULL;
 	unsigned char* der = NULL;
@@ -721,7 +902,7 @@ int req_main(int argc, char** argv, int argi)
 		{ "-x509",       CLU_OPT_FLAG,   &reqtype,        REQ_TYPE_CRT, NULL },
 		{ "-x509v1",     CLU_OPT_FLAG,   &x509v1,         1, NULL },
 		{ "-days",       CLU_OPT_STR,    &daysin,         0, NULL },
-		{ "-set_serial", CLU_OPT_STR,    &serialin,       0, NULL },
+		{ "-set_serial", CLU_OPT_FN_ARG, &serialin,       0, req_opt_serial },
 		{ "-config",     CLU_OPT_STR,    &conffilein,     0, NULL },
 		{ "-subj",       CLU_OPT_STR,    &subj_in,        0, NULL },
 		{ "-extensions", CLU_OPT_STR,    &extensions_in,  0, NULL },
@@ -738,6 +919,8 @@ int req_main(int argc, char** argv, int argi)
 		{ "-inform",     CLU_OPT_FORMAT, &input_format,   0, NULL },
 		{ "-noout",      CLU_OPT_FLAG,   &noout,          1, NULL },
 		{ "-subject",    CLU_OPT_FLAG,   &print_subject,  1, NULL },
+		{ "-verify",     CLU_OPT_FLAG,   &pr.verify,      1, NULL },
+		{ "-pkeyopt",    CLU_OPT_FN_ARG, &pkeyopts,       0, req_opt_pkeyopt },
 		{ "-nameopt",    CLU_OPT_FN_ARG, &nameopt,        0, clu_opt_nameopt },
 		{ NULL }
 	};
@@ -780,6 +963,12 @@ int req_main(int argc, char** argv, int argi)
 	if(newkey_optsin != NULL && key_filein != NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -key and -newkey cannot be used together\n");
+		goto exit;
+	}
+	if(pr.verify && reqtype == REQ_TYPE_CRT && csr_infile == NULL)
+	{
+		/* openssl fails too, verifying the new certificate as a request */
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -verify checks a request, not a new -x509 certificate\n");
 		goto exit;
 	}
 
@@ -913,7 +1102,7 @@ int req_main(int argc, char** argv, int argi)
 	}
 	if(newkey_optsin != NULL)
 	{
-		if(req_newkey(newkey_optsin, clu_conf_get(conf, "req", "default_bits"), newkey_outfile,
+		if(req_newkey(newkey_optsin, clu_conf_get(conf, "req", "default_bits"), &pkeyopts, newkey_outfile,
 			!nodes, key_passout, &key, &rng) != 0)
 		{
 			goto exit;
@@ -923,6 +1112,21 @@ int req_main(int argc, char** argv, int argi)
 	{
 		clu_err(ret, "Loading the private key");
 		goto exit;
+	}
+	else if(newkey_outfile != NULL)
+	{
+		/* As openssl: -keyout gets a copy of -key, encrypted as a new key would be */
+		if(!nodes && key_passout == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: The -keyout copy is encrypted, as openssl's: give its pass phrase with "
+				"-passout, or use -nodes/-noenc (there is no prompt)\n");
+			goto exit;
+		}
+		if(genpkey_write_key(&key, 0, FORMAT_PEM, newkey_outfile, (nodes ? MBEDTLS_CIPHER_NONE : MBEDTLS_CIPHER_AES_256_CBC),
+			key_passout, &rng) != 0)
+		{
+			goto exit;
+		}
 	}
 
 	/*
@@ -946,9 +1150,13 @@ int req_main(int argc, char** argv, int argi)
 			clu_err(ret, "Encoding the request");
 			goto exit;
 		}
-		if((print_subject || text) && (ret = clu_csr_parse_der(&shown_csr, der, der_len)) != 0)
+		if((print_subject || text || pr.verify) && (ret = clu_csr_parse_der(&shown_csr, der, der_len)) != 0)
 		{
 			clu_err(ret, "Reading back the request");
+			goto exit;
+		}
+		if(pr.verify && req_verify(clu_csr_verify(&shown_csr) == 0) != 0)
+		{
 			goto exit;
 		}
 		if(req_output(outfile, output_format, "CERTIFICATE REQUEST", der, der_len, noout, &shown_csr, NULL, &pr) != 0)

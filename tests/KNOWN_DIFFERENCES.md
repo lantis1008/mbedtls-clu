@@ -55,9 +55,12 @@ place to record the next one found.
   next character, consistently. This only matters for values containing
   multiple consecutive literal backslashes, which is vanishingly rare in
   practice (an org name is not going to contain `\\`).
-- **`req -set_serial` is base-10 only.** OpenSSL also accepts a
-  `0x`-prefixed hex value; mbedtls-clu's `mbedtls_mpi_read_string(&serial,
-  10, serialval)` call is hardcoded to base 10.
+- **`req -set_serial` refuses negative serials and serials over 20
+  bytes.** OpenSSL writes both; mbedtls's certificate writer can't (it
+  would write a negative one as positive).
+- **`req -newkey` can't make RSA keys with more than 2 primes**
+  (`-pkeyopt rsa_keygen_primes:3` is `req: Error generating rsa key`) or
+  explicit EC parameters (`ec_param_enc:explicit`), as `genpkey`.
 - **`genpkey -pkeyopt ec_param_enc:explicit` is refused** (mbedtls writes
   named curves only); OpenSSL can write explicit parameters.
 - **`ecparam` handles named curves only.** `-param_enc explicit` is refused,

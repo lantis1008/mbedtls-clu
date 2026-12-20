@@ -406,6 +406,17 @@ int clu_x509write_crt_set_subject_name(mbedtls_x509write_cert* crt, const char* 
 	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(subject), name);
 }
 
+int clu_x509write_crt_set_serial(mbedtls_x509write_cert* crt, const mbedtls_mpi* serial)
+{
+	unsigned char zero = 0;
+
+	if(mbedtls_mpi_cmp_int(serial, 0) == 0)
+	{
+		return mbedtls_x509write_crt_set_serial_raw(crt, &zero, 1);
+	}
+	return mbedtls_x509write_crt_set_serial(crt, serial);
+}
+
 int clu_x509write_crt_set_issuer_name(mbedtls_x509write_cert* crt, const char* name)
 {
 	return clu_x509_string_to_names(&crt->MBEDTLS_PRIVATE(issuer), name);

@@ -31,6 +31,8 @@
 #include "clu_text.h"
 #include "clu_ec.h"
 
+#include <ctype.h>
+
 #if defined(MBEDTLS_PK_WRITE_C) && defined(MBEDTLS_FS_IO) && \
     defined(MBEDTLS_ENTROPY_C) && defined(MBEDTLS_CTR_DRBG_C)
 
@@ -112,6 +114,7 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 	"    -<cipher>				Encrypt the PEM key (PKCS#8): aes128, aes192, aes256 (or aes-256-cbc...) or des3\n"	\
 	"\n\n available pkeyopt values (opt:value):\n"													\
 	"    rsa_keygen_bits:bits				Sets bit size of RSA key. Default bits 2048\n"			\
+	"    rsa_keygen_pubexp:value			Sets the RSA public exponent (odd, decimal or 0x hex). Default 65537\n"	\
 	USAGE_EC_PKEYOPT
 
 #if !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_PEM_WRITE_C) || \
@@ -253,6 +256,8 @@ typedef struct genpkey_opts {
 	int ec_curve;
 	int ec_curve_paramenc;
 	const char* paramfile;
+	int rsa_exp;
+	const char* rsa_exp_opt;
 } genpkey_opts;
 
 static void genpkey_usage(int requested)
@@ -333,6 +338,15 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 		o->rsa_keysize = (int)bits;
 		o->rsa_bits_set = 1;
 	}
+	else if(klen == strlen("rsa_keygen_pubexp") && strncmp(value, "rsa_keygen_pubexp", klen) == 0)
+	{
+		if(genpkey_parse_pubexp(v, &o->rsa_exp) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Error setting %s parameter:\n", value);
+			return -1;
+		}
+		o->rsa_exp_opt = value;
+	}
 	else if((klen == strlen("ec_paramgen_curve") && strncmp(value, "ec_paramgen_curve", klen) == 0) ||
 		(klen == strlen("group") && strncmp(value, "group", klen) == 0))
 	{
@@ -369,7 +383,29 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 	return 0;
 }
 
-int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bits,
+int genpkey_parse_pubexp(const char* s, int* exp)
+{
+	/* openssl's: decimal or 0x hex */
+	int hex = (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'));
+	const char* digits = s + (hex ? 2 : 0);
+	char* end;
+	long v;
+
+	if(*digits == '\0' || *digits == '-' || *digits == '+' || isspace((unsigned char)*digits))
+	{
+		return -1;
+	}
+	errno = 0;
+	v = strtol(digits, &end, (hex ? 16 : 10));
+	if(*end != '\0' || errno != 0 || v < 1 || v > INT_MAX)
+	{
+		return -1;
+	}
+	*exp = (int)v;
+	return 0;
+}
+
+int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bits, int rsa_exp,
                      mbedtls_ecp_group_id curve, clu_rng* rng)
 {
     int ret;
@@ -380,8 +416,13 @@ int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bi
     }
 #if defined(MBEDTLS_RSA_C) && defined(MBEDTLS_GENPRIME)
     if (algo == MBEDTLS_PK_RSA) {
+        /* mbedtls loops forever looking for primes for an even exponent */
+        if (rsa_exp != 0 && (rsa_exp < 3 || rsa_exp % 2 == 0)) {
+            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Generating the RSA key failed: the public exponent must be odd and at least 3\n");
+            return -1;
+        }
         if ((ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(*key), mbedtls_ctr_drbg_random, &rng->ctr_drbg,
-                                       rsa_bits, 65537)) != 0) {
+                                       rsa_bits, (rsa_exp != 0 ? rsa_exp : 65537))) != 0) {
             clu_err(ret, "Generating the RSA key");
         }
         return ret;
@@ -427,7 +468,7 @@ int genpkey_main(int argc, char** argv, int argi)
     memset(buf, 0, sizeof(buf));
 	
 	
-	genpkey_opts o = { 0, 0, DFL_TYPE, 0, DFL_RSA_KEYSIZE, 0, DFL_EC_PARAMENC, NULL };
+	genpkey_opts o = { 0, 0, DFL_TYPE, 0, DFL_RSA_KEYSIZE, 0, DFL_EC_PARAMENC, NULL, 0, NULL };
 	const clu_opt opts[] = {
 		{ "-algorithm",    CLU_OPT_FN_ARG, &o,              0, opt_algorithm },
 		{ "-pkeyopt",      CLU_OPT_FN_ARG, &o,              0, opt_pkeyopt },
@@ -469,9 +510,16 @@ int genpkey_main(int argc, char** argv, int argi)
 	{
 		/* As openssl: PEM only; the file's curve wins over ec_paramgen_curve */
 		mbedtls_ecp_group_id grp_id;
-		if(o.rsa_bits_set)
+		if(o.rsa_bits_set || o.rsa_exp_opt != NULL)
 		{
-			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Error setting rsa_keygen_bits:%d parameter:\n", o.rsa_keysize);
+			if(o.rsa_bits_set)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Error setting rsa_keygen_bits:%d parameter:\n", o.rsa_keysize);
+			}
+			else
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Error setting %s parameter:\n", o.rsa_exp_opt);
+			}
 			goto exit;
 		}
 		if((ret = clu_ec_params_read(o.paramfile, FORMAT_PEM, &grp_id)) != 0)
@@ -530,7 +578,7 @@ int genpkey_main(int argc, char** argv, int argi)
 	}
 	
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"\n  . Generating the private key ...");
-    if ((ret = genpkey_generate(&key, (mbedtls_pk_type_t) algo, rsa_keysize, (mbedtls_ecp_group_id) ec_curve, &rng)) != 0) {
+    if ((ret = genpkey_generate(&key, (mbedtls_pk_type_t) algo, rsa_keysize, o.rsa_exp, (mbedtls_ecp_group_id) ec_curve, &rng)) != 0) {
         goto exit;
     }
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n");

@@ -22,13 +22,15 @@ mbedtls-clu req [options]
 | `-x509` | | Output a self-signed X.509 certificate (v3 by default) instead of a CSR |
 | `-x509v1` | | Output a v1-format certificate; implies `-x509` |
 | `-days` | `+int` | Certificate validity period (`-x509` only) |
-| `-set_serial` | `val` | Serial number for the certificate (`-x509` only); **base-10 only**, no `0x` hex form |
+| `-set_serial` | `val` | Serial number for the certificate (`-x509` only): decimal or `0x` hex, as OpenSSL. Negative serials and serials over 20 bytes are refused, since mbedtls can't write them |
 | `-extensions`, `-reqexts` | `val` | The extensions section, instead of the config's `x509_extensions` (with `-x509`) or `req_extensions` (see [config-files.md](config-files.md)) |
 | `-addext` | `val` | One more extension, `key = value`; may be repeated. Replaces the section's value for that key |
 | `-subj` | `val` | Set/override the subject — mbedtls native `type=value,type=value` form, or OpenSSL `/type=value/type=value` slash form (auto-detected) |
 | `-key` | `val` | Existing private key file to sign with |
-| `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), or `ec:<paramfile>` (an [`ecparam`](ecparam.md) file, PEM only as OpenSSL, named curve only; OpenSSL's `Cannot open`/`Error reading parameter file` errors) |
-| `-keyout` | `outfile` | Where the new key goes, as PKCS#8, as OpenSSL 3: else the config's `default_keyfile`, else stdout ahead of the request |
+| `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, a bare `<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), `ec` with a `-pkeyopt` curve, or `ec:<paramfile>` (an [`ecparam`](ecparam.md) file, PEM only as OpenSSL, named curve only; OpenSSL's `Cannot open`/`Error reading parameter file` errors). The algorithm name is case-insensitive |
+| `-pkeyopt` | `opt:val` | A `-newkey` option, as OpenSSL; repeatable, the last wins: `rsa_keygen_bits` (overrides `rsa:<nbits>`), `rsa_keygen_pubexp` (decimal or `0x` hex, odd), `rsa_keygen_primes:2`, `ec_paramgen_curve`/`group` (ignored with `ec:<paramfile>`, whose curve wins), `ec_param_enc:named_curve`. Anything else gives OpenSSL's `Key parameter error "opt"`. Ignored without `-newkey` |
+| `-verify` | | Check the request's self-signature (`-in`, or a new request): `Certificate request self-signature verify OK` on stdout ahead of any output, else `Certificate request self-signature verify failure` on stderr, exit 1 and nothing written. With `-x509 -new` it fails, as OpenSSL |
+| `-keyout` | `outfile` | Where the new key goes, as PKCS#8, as OpenSSL 3: else the config's `default_keyfile`, else stdout ahead of the request. With `-key`, a copy of that key, encrypted as a new key would be (EasyRSA's `build-ca` rewrites its key this way) |
 | `-passout` | `val` | The new key's pass phrase (`pass:`, `file:` or `env:`); else the config's `output_password`. As OpenSSL, the key is encrypted (`ENCRYPTED PRIVATE KEY`, AES-256-CBC) unless `-nodes` or the config says `encrypt_key = no`. There is no prompt: without a pass phrase, an encrypted key is an error |
 | `-nodes`, `-noenc` | | Don't encrypt the new key |
 | `-passin` | `val` | The `-key` pass phrase (`pass:`, `file:` or `env:`); else the config's `input_password` |
@@ -124,9 +126,11 @@ complete example config).
 Full details and rationale in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **`-newkey` supports `rsa[:bits]` and `ec:<paramfile>` only.** Explicit
-  EC parameters, a certificate as the parameter file, `param:<file>` and
-  `-pkeyopt` are not supported.
+- **`-newkey` supports RSA and EC only.** Explicit EC parameters
+  (`ec_param_enc:explicit`), a certificate as the parameter file,
+  `param:<file>` and RSA with more than two primes are not supported.
+- **A request with a bad signature** is warned about on reading, as
+  OpenSSL (`Warning: CSR self-signature does not match the contents`).
 - **`-in <csr> -x509` is refused.** There is no "convert an existing CSR
   to a self-signed cert" workflow in `req`; use `ca` to turn a CSR into a
   certificate instead.
@@ -135,4 +139,5 @@ Full details and rationale in
   dropped-with-a-warning the way real OpenSSL handles it; and multi-backslash
   escaping isn't guaranteed byte-identical to OpenSSL's own (single-backslash
   escaping is well-defined and consistent either way).
-- **`-set_serial` is base-10 only** — no `0x`-prefixed hex form.
+- **`-set_serial` refuses negative serials and serials over 20 bytes**,
+  which OpenSSL accepts but mbedtls can't write.
