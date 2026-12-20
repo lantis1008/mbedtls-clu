@@ -62,6 +62,7 @@
 #include "util.h"
 #include "clu_conf.h"
 #include "clu_x509_ext.h"
+#include "clu_name.h"
 
 #ifdef OPENSSL_ENV_CONF_COMPAT
 /*

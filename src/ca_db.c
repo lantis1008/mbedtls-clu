@@ -19,8 +19,6 @@
 #include "ca_db.h"
 #include "mbedtlsclu_common.h"
 
-#include "mbedtls/oid.h"
-
 #define CA_DB_FIELDS	6
 
 void ca_db_init(ca_db* db)
@@ -510,63 +508,6 @@ int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls
 	free(attr);
 	free(attr_content);
 	return ret;
-}
-
-char* ca_db_dn(const mbedtls_x509_name* name)
-{
-	char* out = xstrdup("");
-	int merged = 0;
-
-	for(const mbedtls_x509_name* cur = name; cur != NULL; cur = cur->next)
-	{
-		const char* sn = NULL;
-		char numeric[128];
-		char* value;
-		size_t vlen = 0;
-
-		if(cur->oid.p == NULL)
-		{
-			continue;
-		}
-		if(mbedtls_oid_get_attr_short_name(&cur->oid, &sn) != 0)
-		{
-			if(mbedtls_oid_get_numeric_string(numeric, sizeof(numeric), &cur->oid) < 0)
-			{
-				snprintf(numeric, sizeof(numeric), "UNKNOWN");
-			}
-			sn = numeric;
-		}
-
-		/* As openssl's X509_NAME_oneline: escape / and +, hex-escape other bytes */
-		value = xmalloc(cur->val.len * 4 + 1);
-		for(size_t i = 0; i < cur->val.len; i++)
-		{
-			unsigned char c = cur->val.p[i];
-			if(c < 0x20 || c > 0x7E)
-			{
-				vlen += (size_t)sprintf(value + vlen, "\\x%02X", c);
-			}
-			else
-			{
-				if(c == '/' || c == '+')
-				{
-					value[vlen++] = '\\';
-				}
-				value[vlen++] = (char)c;
-			}
-		}
-		value[vlen] = '\0';
-
-		{
-			/* Members of a multi-valued RDN are joined with + */
-			char* part = clu_strcat(4, (merged ? "+" : "/"), sn, "=", value);
-			clu_strappend(&out, part, NULL);
-			free(part);
-		}
-		free(value);
-		merged = cur->MBEDTLS_PRIVATE(next_merged);
-	}
-	return out;
 }
 
 int ca_serial_read(const char* path, mbedtls_mpi* serial)

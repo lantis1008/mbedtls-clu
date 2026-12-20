@@ -74,6 +74,8 @@
 	"    -out outfile			Output file (default: stdout)\n"																							\
 	"    -outform PEM|DER		Output format (DER or PEM)\n"																			\
 	"    -text					Print the certificate request in text\n"																\
+	"    -subject				Print the subject, to the output before the request or cert\n"								\
+	"    -nameopt val			How to print names, as openssl (e.g. oneline, multiline, utf8)\n"				\
 	"    -*						Message Digest (MD) (default SHA256)\n"																	\
 	"								possible values:\n"																					\
 	"								MD2, MD4, MD5, RIPEMD160, SHA1\n"																	\
@@ -188,8 +190,44 @@ static char* convert_openssl_subj_to_mbedtls_subj(const char* subj)
 	return out;
 }
 
+/* -subject (with openssl, on the output stream), then the request or cert unless -noout */
+static int req_output(const char* outfile, int format, const char* label, const unsigned char* der, size_t len,
+                      int noout, const mbedtls_x509_name* subject, const clu_nameopt* nameopt)
+{
+	FILE* f;
+
+	if(subject == NULL)
+	{
+		return (noout ? 0 : clu_write_der_blob(outfile, format, label, der, len));
+	}
+	if((f = clu_open_output(outfile)) == NULL)
+	{
+		return -1;
+	}
+	if(clu_name_print(f, "subject=", subject, nameopt) != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Could not print the subject\n");
+		if(outfile != NULL)
+		{
+			fclose(f);
+		}
+		return -1;
+	}
+	if(!noout)
+	{
+		return clu_write_der_to(f, outfile, format, label, der, len);
+	}
+	if(outfile != NULL ? fclose(f) != 0 : fflush(f) != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not write %s: %s\n", (outfile == NULL ? "stdout" : outfile), strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
 /* -in: show an existing request, and write it out unless -noout */
-static int req_show(const char* infile, int text, int noout, const char* outfile, int format)
+static int req_show(const char* infile, int text, int noout, const char* outfile, int format,
+                    int subject, const clu_nameopt* nameopt)
 {
 	mbedtls_x509_csr csr;
 	int ret;
@@ -212,10 +250,8 @@ static int req_show(const char* infile, int text, int noout, const char* outfile
 		printf("%s\n", info);
 		fflush(stdout);
 	}
-	if(!noout)
-	{
-		ret = clu_write_der_blob(outfile, format, "CERTIFICATE REQUEST", csr.raw.p, csr.raw.len);
-	}
+	ret = req_output(outfile, format, "CERTIFICATE REQUEST", csr.raw.p, csr.raw.len, noout,
+		(subject ? &csr.subject : NULL), nameopt);
 
 exit:
 	mbedtls_x509_csr_free(&csr);
@@ -424,7 +460,14 @@ int req_main(int argc, char** argv, int argi)
 	int x509v1 = 0;
 	const char* csr_infile = NULL;
 	int noout = 0;
+	int print_subject = 0;
+	clu_nameopt nameopt = { 0, 0 };
 	int version = DFL_VERSION;
+	unsigned char* der_buf = NULL;
+	unsigned char* der = NULL;
+	size_t der_len = 0;
+	mbedtls_x509_csr shown_csr;
+	mbedtls_x509_crt shown_crt;
 
 	clu_conf* conf = NULL;
 	const char* conffile;
@@ -433,6 +476,8 @@ int req_main(int argc, char** argv, int argi)
 
 	mbedtls_x509write_csr_init(&req);
 	mbedtls_x509write_crt_init(&crt);
+	mbedtls_x509_csr_init(&shown_csr);
+	mbedtls_x509_crt_init(&shown_crt);
 	mbedtls_mpi_init(&serial);
 	mbedtls_pk_init(&key);
 	clu_rng_init(&rng);
@@ -461,6 +506,8 @@ int req_main(int argc, char** argv, int argi)
 		{ "-out",        CLU_OPT_STR,    &outfile,        0, NULL },
 		{ "-outform",    CLU_OPT_FORMAT, &output_format,  0, NULL },
 		{ "-noout",      CLU_OPT_FLAG,   &noout,          1, NULL },
+		{ "-subject",    CLU_OPT_FLAG,   &print_subject,  1, NULL },
+		{ "-nameopt",    CLU_OPT_FN_ARG, &nameopt,        0, clu_opt_nameopt },
 		{ NULL }
 	};
 	clu_opts parser = { "req", opts, clu_opt_digest, &md_alg_in, NULL, 0, 0 };
@@ -510,7 +557,7 @@ int req_main(int argc, char** argv, int argi)
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -x509 with -in is not supported; sign the request with ca\n");
 			goto exit;
 		}
-		if(req_show(csr_infile, text, noout, outfile, output_format) == 0)
+		if(req_show(csr_infile, text, noout, outfile, output_format, print_subject, &nameopt) == 0)
 		{
 			exit_code = MBEDTLS_EXIT_SUCCESS;
 		}
@@ -614,7 +661,18 @@ int req_main(int argc, char** argv, int argi)
 			clu_err(ret, "Setting the subject");
 			goto exit;
 		}
-		if(!noout && clu_write_output(outfile, output_format, "CERTIFICATE REQUEST", csr_der, &req, &rng) != 0)
+		if((ret = clu_encode_der(csr_der, &req, &rng, &der_buf, &der, &der_len)) != 0)
+		{
+			clu_err(ret, "Encoding the request");
+			goto exit;
+		}
+		if(print_subject && (ret = mbedtls_x509_csr_parse_der(&shown_csr, der, der_len)) != 0)
+		{
+			clu_err(ret, "Reading back the request");
+			goto exit;
+		}
+		if(req_output(outfile, output_format, "CERTIFICATE REQUEST", der, der_len, noout,
+			(print_subject ? &shown_csr.subject : NULL), &nameopt) != 0)
 		{
 			goto exit;
 		}
@@ -625,7 +683,18 @@ int req_main(int argc, char** argv, int argi)
 		{
 			goto exit;
 		}
-		if(!noout && clu_write_output(outfile, output_format, "CERTIFICATE", clu_crt_der, &crt, &rng) != 0)
+		if((ret = clu_encode_der(clu_crt_der, &crt, &rng, &der_buf, &der, &der_len)) != 0)
+		{
+			clu_err(ret, "Encoding the certificate");
+			goto exit;
+		}
+		if(print_subject && (ret = mbedtls_x509_crt_parse_der(&shown_crt, der, der_len)) != 0)
+		{
+			clu_err(ret, "Reading back the certificate");
+			goto exit;
+		}
+		if(req_output(outfile, output_format, "CERTIFICATE", der, der_len, noout,
+			(print_subject ? &shown_crt.subject : NULL), &nameopt) != 0)
 		{
 			goto exit;
 		}
@@ -636,6 +705,9 @@ int req_main(int argc, char** argv, int argi)
 exit:
 	mbedtls_x509write_csr_free(&req);
 	mbedtls_x509write_crt_free(&crt);
+	mbedtls_x509_csr_free(&shown_csr);
+	mbedtls_x509_crt_free(&shown_crt);
+	free(der_buf);
 	mbedtls_mpi_free(&serial);
 	mbedtls_pk_free(&key);
 	clu_rng_free(&rng);

@@ -665,7 +665,7 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		db_dn = ca_db_dn(&csr.subject);
+		db_dn = clu_name_oneline(&csr.subject);
 
 		subject_key = &csr.pk;
 		mbedtls_x509write_crt_set_subject_key(&crt, subject_key);

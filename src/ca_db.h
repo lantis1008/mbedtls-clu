@@ -63,9 +63,6 @@ void ca_db_add(ca_db* db, const char* expiration_date, const char* serial, const
  */
 int ca_db_save(ca_db* db, int write_attr, const char* serial_path, const mbedtls_mpi* next_serial);
 
-/* A name in openssl's index.txt form: /C=GB/O=Acme, Inc./CN=x */
-char* ca_db_dn(const mbedtls_x509_name* name);
-
 /* YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ to YYYYMMDDHHMMSS (YY >= 50 is 19YY). 0 or -1 */
 int ca_time_expand(const char* t, char out[15]);
 /* YYYYMMDDHHMMSS as openssl stores it: YYMMDDHHMMSSZ for 1950-2049, else YYYYMMDDHHMMSSZ */

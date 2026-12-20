@@ -31,6 +31,8 @@ mbedtls-clu req [options]
 | `-outform` | `PEM\|DER` | Output format |
 | `-text` | | Print the request/certificate in text form |
 | `-noout` | | Suppress writing `-out` |
+| `-subject` | | Print `subject=<name>` to the output (`-out` or stdout), ahead of the request or certificate, as OpenSSL does. Works with `-in`, new requests and `-x509` |
+| `-nameopt` | `val` | How `-subject` prints the name, with OpenSSL's options and output: presets `oneline`, `multiline`, `RFC2253`, `compat`, `ca_default`, and modifiers such as `utf8`, `sep_multiline`, `lname`, `dn_rev`, `esc_msb`, `-esc_msb`. Repeated options build on each other. Without it, OpenSSL's default (`C=GB, O=Org, CN=x`) |
 | `-<digest>` | | Digest to sign with, e.g. `-sha256`, `-sha1`, `-sha384` (OpenSSL-style bare flag, not `-md <name>`) |
 | `-batch`, `-utf8`, `-nodes`, `-noenc` | | Accepted, silently ignored — see notes |
 
