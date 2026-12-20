@@ -21,7 +21,7 @@
 
 #define MBEDTLSCLU_VERSION	"1.2.0"
 
-#include <mbedtls/build_info.h>
+#include "clu_mbedtls_check.h"
 
 #include "mbedtls/platform.h"
 

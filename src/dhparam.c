@@ -29,18 +29,6 @@
 
 #include "dhparam.h"
 
-#if !defined(MBEDTLS_BIGNUM_C) || !defined(MBEDTLS_ENTROPY_C) ||   \
-    !defined(MBEDTLS_FS_IO) || !defined(MBEDTLS_CTR_DRBG_C) ||     \
-    !defined(MBEDTLS_GENPRIME)
-int dhparam_main(void)
-{
-    mbedtls_printf("MBEDTLS_BIGNUM_C and/or MBEDTLS_ENTROPY_C and/or "
-                   "MBEDTLS_FS_IO and/or MBEDTLS_CTR_DRBG_C and/or "
-                   "MBEDTLS_GENPRIME not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 #define USAGE \
     "\n usage: dhparam [options] [numbits]\n"														\
     "\n\n General options:\n"																		\
@@ -417,4 +405,3 @@ exit:
 	
 	return exit_code;
 }
-#endif

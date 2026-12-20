@@ -57,17 +57,6 @@
 	"    -passout val			Output file pass phrase source (pass:, file: or env:)\n"			\
 	"    -<cipher>				Encrypt the PEM key (PKCS#8): aes128, aes192, aes256 (or aes-256-cbc...) or des3\n"
 
-#if !defined(MBEDTLS_PK_PARSE_C) || !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_FS_IO)
-int pkey_main(int argc, char** argv, int argi)
-{
-	((void) argc);
-	((void) argv);
-	((void) argi);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "MBEDTLS_PK_PARSE_C and/or MBEDTLS_PK_WRITE_C and/or MBEDTLS_FS_IO not defined.\n");
-	mbedtls_exit(0);
-}
-#else
-
 static int pub_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 {
 	(void)rng;
@@ -388,4 +377,3 @@ exit:
 	clu_rng_free(&rng);
 	return exit_code;
 }
-#endif /* MBEDTLS_PK_PARSE_C && MBEDTLS_PK_WRITE_C && MBEDTLS_FS_IO */

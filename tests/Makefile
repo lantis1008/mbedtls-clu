@@ -37,7 +37,7 @@ build: check-host-mbedtls
 	$(MAKE) -C "$(SRC_DIR)" clean
 	$(MAKE) -C "$(SRC_DIR)" \
 		CC="$(HOST_CC)" \
-		CFLAGS="-I$(HOST_PREFIX)/include" \
+		CPPFLAGS="-I$(HOST_PREFIX)/include" \
 		LDFLAGS="-L$(HOST_PREFIX)/lib -Wl,-rpath,$(HOST_PREFIX)/lib"
 	mkdir -p "$(BUILD_DIR)"
 	cp "$(SRC_DIR)/mbedtls-clu" "$(BUILD_DIR)/mbedtls-clu"

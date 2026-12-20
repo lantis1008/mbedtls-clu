@@ -56,17 +56,6 @@
 	"\n\n Parameters:\n"																			\
 	"    cert					Certificates to verify (default: stdin)\n"
 
-#if !defined(MBEDTLS_X509_CRT_PARSE_C) || !defined(MBEDTLS_X509_CRL_PARSE_C) || !defined(MBEDTLS_FS_IO)
-int verify_main(int argc, char** argv, int argi)
-{
-	((void) argc);
-	((void) argv);
-	((void) argi);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "MBEDTLS_X509_CRT_PARSE_C and/or MBEDTLS_X509_CRL_PARSE_C and/or MBEDTLS_FS_IO not defined.\n");
-	mbedtls_exit(0);
-}
-#else
-
 /* openssl's X509_V_ERR_* codes and strings, for those we report */
 #define V_UNABLE_TO_GET_ISSUER_CERT			2
 #define V_UNABLE_TO_GET_CRL					3
@@ -838,4 +827,3 @@ exit:
 	mbedtls_x509_crt_free(&o.trusted);
 	return exit_code;
 }
-#endif /* MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_X509_CRL_PARSE_C && MBEDTLS_FS_IO */

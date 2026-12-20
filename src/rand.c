@@ -45,18 +45,6 @@
 	"\n\n Parameters:\n"																					\
     "    num					How many random bytes to write (raw unless -hex or -base64)\n"
 
-#if !defined(MBEDTLS_ENTROPY_C) || !defined(MBEDTLS_CTR_DRBG_C) || \
-    !defined(MBEDTLS_ERROR_C) || !defined(MBEDTLS_BASE64_C)
-int rand_main(int argc, char** argv, int argi)
-{
-    (void)argc; (void)argv; (void)argi;
-    mbedtls_printf("MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or "
-				   "MBEDTLS_ERROR_C and/or MBEDTLS_BASE64_C "
-                   "not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 /* Write len bytes as format. Returns 0, or -1 on a write error */
 static int write_chunk(FILE* f, int format, const unsigned char* data, size_t len)
 {
@@ -173,4 +161,3 @@ exit:
 	clu_rng_free(&rng);
 	return exit_code;
 }
-#endif /* MBEDTLS_ENTROPY_C && MBEDTLS_CTR_DRBG_C */

@@ -56,17 +56,6 @@
 	"    -certopt val			Which parts -text prints, as openssl (e.g. no_pubkey, no_sigdump)\n" \
 	"    -dateopt val			Date format: rfc_822 (default) or iso_8601\n"
 
-#if !defined(MBEDTLS_BIGNUM_C) || !defined(MBEDTLS_RSA_C) || \
-	!defined(MBEDTLS_X509_CRT_PARSE_C) || !defined(MBEDTLS_FS_IO)
-int x509_main(void)
-{
-	mbedtls_printf("MBEDTLS_BIGNUM_C and/or MBEDTLS_FS_IO and/or "
-				   "MBEDTLS_RSA_C and/or MBEDTLS_X509_CRT_PARSE_C "
-				   "not defined.\n");
-	mbedtls_exit(0);
-}
-#else
-
 #include <time.h>
 
 /* Printing options, numbered in command-line order as openssl does */
@@ -325,4 +314,3 @@ exit:
 	mbedtls_x509_crt_free(&crt);
 	return exit_code;
 }
-#endif /* MBEDTLS_BIGNUM_C && MBEDTLS_RSA_C && MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_FS_IO */

@@ -290,18 +290,6 @@ static void write_base64(FILE* fout, const unsigned char* src, size_t src_len, i
 	free(b64buf);
 }
 
-#if !defined(MBEDTLS_CIPHER_C) || !defined(MBEDTLS_MD_C) || \
-	!defined(MBEDTLS_ENTROPY_C) || !defined(MBEDTLS_CTR_DRBG_C) || \
-	!defined(MBEDTLS_FS_IO)
-int enc_main(void)
-{
-    mbedtls_printf("MBEDTLS_CIPHER_C and/or MBEDTLS_MD_C and/or "
-                   "MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or "
-                   "MBEDTLS_FS_IO not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 typedef struct enc_opts {
 	char* passphrase;
 	int iterations;
@@ -853,5 +841,3 @@ exit:
 
 	return exit_code;
 }
-#endif /* MBEDTLS_CIPHER_C && MBEDTLS_MD_C && MBEDTLS_ENTROPY_C &&
-		MBEDTLS_CTR_DRBG_C && MBEDTLS_FS_IO */

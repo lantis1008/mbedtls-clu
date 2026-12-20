@@ -46,17 +46,6 @@
 	"    -name val				Use the ec parameters with specified 'short name'\n"				\
 	"    -conv_form val			Point form for -genkey: only uncompressed is supported\n"
 
-#if !defined(MBEDTLS_ECP_C) || !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_FS_IO)
-int ecparam_main(int argc, char** argv, int argi)
-{
-	((void) argc);
-	((void) argv);
-	((void) argi);
-	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "MBEDTLS_ECP_C and/or MBEDTLS_PK_WRITE_C and/or MBEDTLS_FS_IO not defined.\n");
-	mbedtls_exit(0);
-}
-#else
-
 /* An option taking one of choices (NULL-terminated), with openssl's error */
 static int opt_choice(const char* value, const char* const* choices)
 {
@@ -283,4 +272,3 @@ exit:
 	clu_rng_free(&rng);
 	return exit_code;
 }
-#endif /* MBEDTLS_ECP_C && MBEDTLS_PK_WRITE_C && MBEDTLS_FS_IO */

@@ -89,21 +89,6 @@
 	"\n\n Parameters:\n"																					\
 	"    certreq				Certificate request to be signed (optional)\n"
 
-#if !defined(MBEDTLS_X509_CRL_PARSE_C) || !defined(MBEDTLS_X509_CRT_WRITE_C) || \
-    !defined(MBEDTLS_X509_CRT_PARSE_C) || !defined(MBEDTLS_FS_IO) || \
-    !defined(MBEDTLS_ENTROPY_C) || !defined(MBEDTLS_CTR_DRBG_C) || \
-    !defined(MBEDTLS_ERROR_C) || !defined(MBEDTLS_SHA256_C) || \
-    !defined(MBEDTLS_PEM_WRITE_C)
-int ca_main(void)
-{
-    mbedtls_printf("MBEDTLS_X509_CRL_PARSE_C and/or MBEDTLS_X509_CRT_WRITE_C and/or MBEDTLS_X509_CRT_PARSE_C and/or "
-                   "MBEDTLS_FS_IO and/or MBEDTLS_SHA256_C and/or "
-                   "MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or "
-                   "MBEDTLS_ERROR_C not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 
 /*
  * Returns 1 if a database date (UTCTime YYMMDDHHMMSSZ or GeneralizedTime
@@ -1327,5 +1312,3 @@ exit:
 
     return exit_code;
 }
-#endif /* MBEDTLS_X509_CSR_WRITE_C && MBEDTLS_PK_PARSE_C && MBEDTLS_FS_IO &&
-          MBEDTLS_ENTROPY_C && MBEDTLS_CTR_DRBG_C && MBEDTLS_PEM_WRITE_C */

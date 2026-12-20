@@ -91,25 +91,6 @@
 	"								MD2, MD4, MD5, RIPEMD160, SHA1\n"																	\
 	"								SHA224, SHA256, SHA384, SHA512\n"
 
-#if !defined(MBEDTLS_X509_CSR_WRITE_C) || !defined(MBEDTLS_FS_IO) ||  \
-    !defined(MBEDTLS_PK_PARSE_C) || !defined(MBEDTLS_SHA256_C) || \
-    !defined(MBEDTLS_ENTROPY_C) || !defined(MBEDTLS_CTR_DRBG_C) || \
-    !defined(MBEDTLS_PEM_WRITE_C) || \
-	!defined(MBEDTLS_X509_CRT_WRITE_C) || \
-    !defined(MBEDTLS_X509_CRT_PARSE_C) || \
-    !defined(MBEDTLS_ERROR_C)
-int req_main(void)
-{
-    mbedtls_printf("MBEDTLS_X509_CSR_WRITE_C and/or MBEDTLS_FS_IO and/or "
-                   "MBEDTLS_PK_PARSE_C and/or MBEDTLS_SHA256_C and/or "
-                   "MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C "
-				   "MBEDTLS_X509_CRT_WRITE_C and/or MBEDTLS_X509_CRT_PARSE_C and/or "
-                   "MBEDTLS_ERROR_C "
-                   "not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 static int csr_der(void* req, unsigned char* buf, size_t size, clu_rng* rng)
 {
 	return mbedtls_x509write_csr_der((mbedtls_x509write_csr*)req, buf, size,
@@ -1206,5 +1187,3 @@ exit:
 
 	return exit_code;
 }
-#endif /* MBEDTLS_X509_CSR_WRITE_C && MBEDTLS_PK_PARSE_C && MBEDTLS_FS_IO &&
-          MBEDTLS_ENTROPY_C && MBEDTLS_CTR_DRBG_C && MBEDTLS_PEM_WRITE_C */

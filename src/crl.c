@@ -53,21 +53,6 @@
 	"    -verify				Verify the CRL's signature\n"			\
 	"    -CAfile infile			Trusted CA certificate (or PEM bundle) to verify against; implies -verify\n"
 
-#if !defined(MBEDTLS_BIGNUM_C) || !defined(MBEDTLS_ENTROPY_C) ||  \
-    !defined(MBEDTLS_X509_CRL_PARSE_C) || !defined(MBEDTLS_X509_CRT_PARSE_C) || \
-	!defined(MBEDTLS_FS_IO) || !defined(MBEDTLS_CTR_DRBG_C) || \
-	!defined(MBEDTLS_PK_C) || !defined(MBEDTLS_MD_C)
-int crl_main(void)
-{
-    mbedtls_printf("MBEDTLS_BIGNUM_C and/or MBEDTLS_ENTROPY_C and/or "
-                   "MBEDTLS_X509_CRL_PARSE_C and/or MBEDTLS_X509_CRT_PARSE_C and/or "
-                   "MBEDTLS_FS_IO and/or MBEDTLS_CTR_DRBG_C and/or "
-                   "MBEDTLS_PK_C and/or MBEDTLS_MD_C "
-                   "not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 /* Printing options, numbered in command-line order as openssl does */
 enum { P_ISSUER, P_CRLNUMBER, P_LASTUPDATE, P_NEXTUPDATE, P_FINGERPRINT, P_COUNT };
 
@@ -372,6 +357,3 @@ exit:
 	mbedtls_x509_crl_free(&crl);
 	return exit_code;
 }
-#endif /* MBEDTLS_BIGNUM_C && MBEDTLS_ENTROPY_C && MBEDTLS_X509_CRL_PARSE_C &&
-		MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_FS_IO && MBEDTLS_CTR_DRBG_C &&
-		MBEDTLS_PK_C && MBEDTLS_MD_C */

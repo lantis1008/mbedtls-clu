@@ -117,19 +117,6 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 	"    rsa_keygen_pubexp:value			Sets the RSA public exponent (odd, decimal or 0x hex). Default 65537\n"	\
 	USAGE_EC_PKEYOPT
 
-#if !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_PEM_WRITE_C) || \
-    !defined(MBEDTLS_FS_IO) || !defined(MBEDTLS_ENTROPY_C) || \
-    !defined(MBEDTLS_CTR_DRBG_C)
-int genpkey_main(void)
-{
-    mbedtls_printf("MBEDTLS_PK_WRITE_C and/or MBEDTLS_FS_IO and/or "
-                   "MBEDTLS_ENTROPY_C and/or MBEDTLS_CTR_DRBG_C and/or "
-                   "MBEDTLS_PEM_WRITE_C"
-                   "not defined.\n");
-    mbedtls_exit(0);
-}
-#else
-
 static int key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 {
 	(void)rng;
@@ -606,4 +593,3 @@ exit:
 
     return exit_code;
 }
-#endif

@@ -6,7 +6,7 @@ This tool has been initially created with the [Gargoyle Router Project][2] in mi
 
 What version of mbedtls does it compile against?
 -----------
-MbedTLS-CLU is tested and compiled against v3.6.3
+MbedTLS-CLU needs the mbedtls 3.6 LTS branch (any 3.6.x); it is tested against v3.6.3. The build stops with a clear error against any other version. See [docs/building.md](docs/building.md).
 
 What is it?
 -----------
