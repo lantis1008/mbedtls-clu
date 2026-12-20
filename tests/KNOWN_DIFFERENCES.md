@@ -125,12 +125,6 @@ place to record the next one found.
 - **`rand 0` is accepted** (empty output; `-hex` prints just the LF),
   where OpenSSL requires a positive count. `K`/`M`/`G`/`T` suffixes on the
   count are not supported.
-- **EasyRSA's `build-server-full` exits 1 after issuing the certificate.**
-  It then reads the certificate type from `x509 -noout -text`, looking for
-  OpenSSL's `X509v3 Extended Key Usage:` heading, which our mbedtls-style
-  `-text` doesn't print, so the inline file holds an error. Gargoyle
-  ignores the exit code. `easyrsa/01` checks everything up to that point;
-  openssl's `-text` layout for extensions is the next fix.
 - **Extensions are written in a fixed order** (basicConstraints, SKI, AKI,
   keyUsage, extendedKeyUsage, nsCertType, subjectAltName). OpenSSL follows
   the config section's order. The values are the same.
@@ -140,8 +134,15 @@ place to record the next one found.
 - **`-nameopt` knows openssl's usual attribute names** (the X.520 ones,
   emailAddress, DC, UID, jurisdiction*); any other attribute prints as a
   dotted OID, where OpenSSL may know its name.
-- **`x509 -text`/`ca`'s database format are not line-for-line identical to
-  OpenSSL's own `-text`/`index.txt` formats**, by design — this test suite
-  only ever asserts semantic/field content (via openssl-as-extractor, or
-  loose `grep`-style containment on mbedtls-clu's own text output), never a
-  full-text diff against OpenSSL's output.
+- **`x509 -text` decodes fewer extensions than OpenSSL.** It matches
+  OpenSSL line for line (`x509/06`) for RSA and named-curve EC keys and
+  basicConstraints, key identifiers, keyUsage, extendedKeyUsage,
+  subject/issuer alternative names, nsCertType and nsComment. Any other
+  extension (CRL distribution points, authority information access,
+  certificate policies, ...) prints raw, as OpenSSL prints one it can't
+  decode. A SAN `otherName` prints `othername:<unsupported>`; RSA-PSS
+  parameters and explicit EC parameters aren't printed.
+- **A certificate with an unknown critical extension can't be read**
+  (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.
+- **`req -text` and `crl -text` still use their own layouts**, not
+  OpenSSL's; tests assert their fields, not the text.

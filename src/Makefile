@@ -3,7 +3,7 @@ LIBS := -lmbedtls -lmbedx509 -lmbedcrypto
 #DEFS := -DDEBUG -DOPENSSL_ENV_CONF_COMPAT
 DEFS := -DOPENSSL_ENV_CONF_COMPAT
 
-OBJS := mbedtls-clu.o mbedtlsclu_common.o clu_conf.o clu_x509_ext.o clu_name.o util.o x509_create.o x509write_crl.o \
+OBJS := mbedtls-clu.o mbedtlsclu_common.o clu_conf.o clu_x509_ext.o clu_name.o clu_text.o util.o x509_create.o x509write_crl.o \
 	ca.o ca_db.o crl.o dhparam.o enc.o genpkey.o rand.o req.o x509.o
 
 all: mbedtls-clu

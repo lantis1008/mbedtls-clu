@@ -34,6 +34,18 @@ int clu_opt_nameopt(void* ctx, const char* name, const char* value);
 /* Print "<title><name>\n" as openssl's print_name, with the -nameopt given (or openssl's default) */
 int clu_name_print(FILE* out, const char* title, const mbedtls_x509_name* name, const clu_nameopt* opt);
 
+/*
+ * The name as openssl's X509_NAME_print_ex, for text dumps (Issuer:, Subject:): no newline,
+ * indent after each line break of a multi-line form (newly allocated)
+ */
+char* clu_name_text(const mbedtls_x509_name* name, int indent, const clu_nameopt* opt);
+
+/* Non-zero if opt prints a name over several lines */
+int clu_nameopt_multiline(const clu_nameopt* opt);
+
+/* Non-zero if opt is openssl's compat form */
+int clu_nameopt_compat(const clu_nameopt* opt);
+
 /* The name as openssl's X509_NAME_oneline: /C=GB/O=Org/CN=a+UID=b (newly allocated) */
 char* clu_name_oneline(const mbedtls_x509_name* name);
 

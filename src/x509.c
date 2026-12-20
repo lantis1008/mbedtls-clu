@@ -37,6 +37,7 @@
 	"    -noout					No output\n"										\
 	"\n\n Certificate printing options:\n"											\
     "    -text					Print the certificate in text form\n"				\
+    "    -nameopt val			How to print names, as openssl (e.g. oneline, multiline, utf8)\n"				\
     "    -serial				Print the certificate serial\n"
 
 #if !defined(MBEDTLS_BIGNUM_C) || !defined(MBEDTLS_ENTROPY_C) ||  \
@@ -56,18 +57,14 @@ int x509_main(int argc, char** argv, int argi)
 {
     int ret = 1;
     int exit_code = MBEDTLS_EXIT_FAILURE;
-    char buf[1024];
     mbedtls_x509_crt crt;
 
 	int text = 0;
 	const char* crtfile_in = NULL;
 	int noout = 1;
 	int serial = 0;
+	clu_nameopt nameopt = { 0, 0 };
 	
-    /*
-     * Set to sane values
-     */
-    memset(buf, 0, sizeof(buf));
 	mbedtls_x509_crt_init(&crt);
 	
 	
@@ -77,6 +74,7 @@ int x509_main(int argc, char** argv, int argi)
 		{ "-text",   CLU_OPT_FLAG, &text,       1, NULL },
 		{ "-noout",  CLU_OPT_FLAG, &noout,      1, NULL },
 		{ "-serial", CLU_OPT_FLAG, &serial,     1, NULL },
+		{ "-nameopt", CLU_OPT_FN_ARG, &nameopt, 0, clu_opt_nameopt },
 		{ NULL }
 	};
 	clu_opts parser = { "x509", opts, NULL, NULL, NULL, 0, 0 };
@@ -123,16 +121,12 @@ int x509_main(int argc, char** argv, int argi)
 			/*
 			 * 1.1 Print the certificate(s)
 			 */
-			mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Printing certificate    ...\n");
-			ret = mbedtls_x509_crt_info((char *) buf, sizeof(buf) - 1, "      ",
-										&crt);
-			if (ret == -1) {
-				clu_err(ret, "Printing the certificate");
+			if(clu_crt_print_text(stdout, &crt, &nameopt) != 0)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "x509: Could not write the text\n");
 				mbedtls_x509_crt_free(&crt);
 				goto exit;
 			}
-
-			mbedtls_printf("%s\n", buf);
 		}
 		if(serial)
 		{

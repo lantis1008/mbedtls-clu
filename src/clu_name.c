@@ -700,9 +700,75 @@ int clu_opt_nameopt(void* ctx, const char* name, const char* value)
 	return ret;
 }
 
+static unsigned long nameopt_flags(const clu_nameopt* opt)
+{
+	return ((opt != NULL && opt->set) ? opt->flags : XN_DEFAULT);
+}
+
+int clu_nameopt_multiline(const clu_nameopt* opt)
+{
+	return (nameopt_flags(opt) & SEP_MASK) == SEP_MULTILINE;
+}
+
+int clu_nameopt_compat(const clu_nameopt* opt)
+{
+	return nameopt_flags(opt) == XN_COMPAT;
+}
+
+/* openssl's X509_NAME_print: the oneline form split at "/X=" or "/XY=" into ", " */
+static void name_print_compat(obuf* b, const mbedtls_x509_name* name)
+{
+	char* one = clu_name_oneline(name);
+	const char* c;
+	const char* s;
+
+	if(*one == '\0')
+	{
+		free(one);
+		return;
+	}
+	c = s = one + 1;
+	for(;;)
+	{
+		int upper1 = (s[0] == '/' && s[1] >= 'A' && s[1] <= 'Z');
+		if((upper1 && (s[2] == '=' || (s[2] >= 'A' && s[2] <= 'Z' && s[3] == '='))) || *s == '\0')
+		{
+			ob_put(b, c, (size_t)(s - c));
+			c = s + 1;
+			if(*s != '\0')
+			{
+				ob_puts(b, ", ");
+			}
+		}
+		if(*s == '\0')
+		{
+			break;
+		}
+		s++;
+	}
+	free(one);
+}
+
+char* clu_name_text(const mbedtls_x509_name* name, int indent, const clu_nameopt* opt)
+{
+	unsigned long flags = nameopt_flags(opt);
+	obuf b = { 0 };
+
+	ob_puts(&b, "");
+	if(flags == XN_COMPAT)
+	{
+		name_print_compat(&b, name);
+	}
+	else
+	{
+		print_name_ex(&b, name, indent, flags);
+	}
+	return b.s;
+}
+
 int clu_name_print(FILE* out, const char* title, const mbedtls_x509_name* name, const clu_nameopt* opt)
 {
-	unsigned long flags = ((opt != NULL && opt->set) ? opt->flags : XN_DEFAULT);
+	unsigned long flags = nameopt_flags(opt);
 	obuf b = { 0 };
 	int ret = 0;
 

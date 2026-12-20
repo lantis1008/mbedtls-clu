@@ -19,7 +19,7 @@ done
 for step in init-pki gen-dh build-ca build-server-full gen-crl; do
     assert_eq "$(cat "ossl.$step.exit")" "0" "easyrsa $step should work with openssl"
 done
-for step in init-pki gen-dh build-ca gen-crl; do
+for step in init-pki gen-dh build-ca build-server-full gen-crl; do
     LAST_STDERR="clu.$step.stderr"
     LAST_CMD_DESC="easyrsa $step"
     assert_eq "$(cat "clu.$step.exit")" "0" "easyrsa $step should work with mbedtls-clu"
@@ -36,8 +36,6 @@ for f in clu.*.stderr; do
     fi
 done
 
-# build-server-full still exits 1 after issuing: EasyRSA reads the certificate
-# type from openssl's x509 -text layout (KNOWN_DIFFERENCES.md)
 LAST_STDERR="clu.build-server-full.stderr"
 LAST_CMD_DESC="easyrsa build-server-full"
 for f in issued/server.crt private/server.key ca.crt private/ca.key dh.pem index.txt index.txt.attr serial crl.pem; do
@@ -57,3 +55,7 @@ run_openssl crl -in clu/keys/crl.pem -CAfile clu/keys/ca.crt -noout
 assert_exit_zero "$LAST_EXIT" "the CRL should verify against the CA"
 run_openssl dhparam -in clu/keys/dh.pem -check -noout
 assert_exit_zero "$LAST_EXIT" "dh.pem should pass openssl's check"
+
+# The inline file EasyRSA writes holds the certificate, which needs its type
+# read from x509 -text
+grep -q '^<cert>' clu/keys/inline/server.inline || fail "the inline file should hold the certificate"
