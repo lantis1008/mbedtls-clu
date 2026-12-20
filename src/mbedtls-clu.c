@@ -36,6 +36,7 @@
     "    version				Display the version\n\n"										\
     "    ca						Mini Certificate Authority\n"									\
     "    dhparam				Generate Diffie-Hellman Parameters\n"							\
+    "    ecparam				EC parameter and key generation\n"								\
     "    genpkey				Generate Private Keys\n"											\
     "    pkey					Public and private key processing\n"											\
     "    rand					Generate random bytes\n"										\
@@ -69,6 +70,7 @@ int main(int argc, char** argv)
 		{ "ca",      ca_main },
 		{ "crl",     crl_main },
 		{ "dhparam", dhparam_main },
+		{ "ecparam", ecparam_main },
 		{ "enc",     enc_main },
 		{ "genpkey", genpkey_main },
 		{ "pkey",    pkey_main },

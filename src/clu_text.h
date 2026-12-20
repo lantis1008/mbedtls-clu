@@ -24,6 +24,7 @@
 #include "mbedtls/x509_csr.h"
 #include "mbedtls/x509_crl.h"
 #include "mbedtls/pk.h"
+#include "mbedtls/ecp.h"
 #include "clu_name.h"
 
 /* -certopt flags, openssl's X509_FLAG_* and X509V3_EXT_* values */
@@ -64,6 +65,9 @@ int clu_print_fingerprint(FILE* out, const char* prog, const unsigned char* der,
 
 /* Print a key as openssl's pkey -text (priv) or -text_pub. Returns 0, or -1 if it can't be printed */
 int clu_pk_print_text(FILE* out, const mbedtls_pk_context* key, int priv);
+
+/* Print a named curve's parameters as openssl's ecparam -text */
+int clu_ec_params_print_text(FILE* out, mbedtls_ecp_group_id id);
 
 /* Print a CRL as openssl's X509_CRL_print_ex. Returns 0, or -1 if out failed */
 int clu_crl_print_text(FILE* out, const mbedtls_x509_crl* crl, const clu_nameopt* opt);

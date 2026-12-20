@@ -28,6 +28,7 @@
  */
 
 #include "req.h"
+#include "clu_ec.h"
 #include "genpkey.h"
 
 /* Output mode: a CSR, or a certificate with -x509 */
@@ -540,8 +541,16 @@ static int req_newkey(const char* spec, const char* default_bits, const char* ke
 	else if(alg_len == 2 && strncmp(spec, "ec", 2) == 0 && colon != NULL)
 	{
 		mbedtls_ecp_group_id grp_id;
-		if(genpkey_read_ec_params(colon + 1, &grp_id) != 0 ||
-			genpkey_generate(key, MBEDTLS_PK_ECKEY, 0, grp_id, rng) != 0)
+		/* As openssl: a PEM parameter file */
+		int ret = clu_ec_params_read(colon + 1, FORMAT_PEM, &grp_id);
+		if(ret != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, (ret == CLU_EC_ENOFILE ? "Cannot open parameter file %s\n" :
+				"Error reading parameter file %s\n"), colon + 1);
+			clu_ec_params_hint(ret);
+			return -1;
+		}
+		if(genpkey_generate(key, MBEDTLS_PK_ECKEY, 0, grp_id, rng) != 0)
 		{
 			return -1;
 		}

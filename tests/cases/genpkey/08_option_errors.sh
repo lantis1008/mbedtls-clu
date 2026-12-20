@@ -19,4 +19,4 @@ assert_contains "$LAST_STDERR" "Unsupported algorithm: dsa" "an unsupported algo
 run_clu genpkey -help
 assert_exit_zero "$LAST_EXIT" "genpkey -help should exit 0"
 assert_contains "$LAST_STDOUT" "usage: genpkey" "-help should print usage on stdout"
-assert_contains "$LAST_STDOUT" "secp256r1" "-help should list the available curves"
+assert_contains "$LAST_STDOUT" "prime256v1, P-256" "-help should list the available curves, by openssl's names"

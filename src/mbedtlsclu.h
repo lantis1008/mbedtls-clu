@@ -22,6 +22,7 @@
 #include "rand.h"
 #include "req.h"
 #include "dhparam.h"
+#include "ecparam.h"
 #include "genpkey.h"
 #include "x509.h"
 #include "crl.h"

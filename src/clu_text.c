@@ -18,6 +18,7 @@
 
 #include "clu_text.h"
 #include "mbedtlsclu_common.h"
+#include "clu_ec.h"
 
 #include <stdarg.h>
 
@@ -536,50 +537,50 @@ static int print_rsa_key(tbuf* b, int indent, unsigned char* p, const unsigned c
 	return 0;
 }
 
+/* openssl's key size: the bits of the group order, which can exceed the field's (secp224k1) */
+static unsigned int order_bits(mbedtls_ecp_group_id id)
+{
+	mbedtls_ecp_group grp;
+	unsigned int bits = 0;
+
+	mbedtls_ecp_group_init(&grp);
+	if(mbedtls_ecp_group_load(&grp, id) == 0)
+	{
+		bits = (unsigned int)mbedtls_mpi_bitlen(&grp.N);
+	}
+	mbedtls_ecp_group_free(&grp);
+	return bits;
+}
+
+static void print_curve(tbuf* b, int indent, const clu_curve* curve)
+{
+	tb_printf(b, "%*sASN1 OID: %s\n", indent, "", curve->sn);
+	if(curve->nist != NULL)
+	{
+		tb_printf(b, "%*sNIST CURVE: %s\n", indent, "", curve->nist);
+	}
+}
+
 /* An EC key's text; priv (fixed width) is NULL for a public key */
 static int print_ec_key(tbuf* b, int indent, const mbedtls_asn1_buf* params, const unsigned char* priv, size_t priv_len,
 	const unsigned char* pub, size_t pub_len)
 {
-	static const struct { mbedtls_ecp_group_id id; const char* sn; const char* nist; } curves[] = {
-		{ MBEDTLS_ECP_DP_SECP192R1, "prime192v1", "P-192" },
-		{ MBEDTLS_ECP_DP_SECP224R1, "secp224r1", "P-224" },
-		{ MBEDTLS_ECP_DP_SECP256R1, "prime256v1", "P-256" },
-		{ MBEDTLS_ECP_DP_SECP384R1, "secp384r1", "P-384" },
-		{ MBEDTLS_ECP_DP_SECP521R1, "secp521r1", "P-521" },
-		{ MBEDTLS_ECP_DP_SECP192K1, "secp192k1", NULL },
-		{ MBEDTLS_ECP_DP_SECP224K1, "secp224k1", NULL },
-		{ MBEDTLS_ECP_DP_SECP256K1, "secp256k1", NULL },
-		{ MBEDTLS_ECP_DP_BP256R1, "brainpoolP256r1", NULL },
-		{ MBEDTLS_ECP_DP_BP384R1, "brainpoolP384r1", NULL },
-		{ MBEDTLS_ECP_DP_BP512R1, "brainpoolP512r1", NULL },
-	};
 	mbedtls_ecp_group_id id;
 	const mbedtls_ecp_curve_info* info;
-	size_t i;
+	const clu_curve* curve;
 
 	if(params->tag != MBEDTLS_ASN1_OID || mbedtls_oid_get_ec_grp(params, &id) != 0 ||
-		(info = mbedtls_ecp_curve_info_from_grp_id(id)) == NULL)
+		(info = mbedtls_ecp_curve_info_from_grp_id(id)) == NULL || (curve = clu_curve_by_id(id)) == NULL)
 	{
 		return -1;
 	}
-	for(i = 0; i < sizeof(curves) / sizeof(curves[0]) && curves[i].id != id; i++)
-	{
-	}
-	if(i == sizeof(curves) / sizeof(curves[0]))
-	{
-		return -1;
-	}
-	tb_printf(b, "%*s%s: (%u bit)\n", indent, "", (priv != NULL ? "Private-Key" : "Public-Key"), (unsigned int)info->bit_size);
+	tb_printf(b, "%*s%s: (%u bit)\n", indent, "", (priv != NULL ? "Private-Key" : "Public-Key"), order_bits(id));
 	if(priv != NULL)
 	{
 		print_labeled_buf(b, indent, "priv:", priv, priv_len);
 	}
 	print_labeled_buf(b, indent, "pub:", pub, pub_len);
-	tb_printf(b, "%*sASN1 OID: %s\n", indent, "", curves[i].sn);
-	if(curves[i].nist != NULL)
-	{
-		tb_printf(b, "%*sNIST CURVE: %s\n", indent, "", curves[i].nist);
-	}
+	print_curve(b, indent, curve);
 	return 0;
 }
 
@@ -1730,6 +1731,27 @@ exit:
 	}
 	free(key_buf);
 	free(spki_buf);
+	free(b.s);
+	return ret;
+}
+
+int clu_ec_params_print_text(FILE* out, mbedtls_ecp_group_id id)
+{
+	const mbedtls_ecp_curve_info* info = mbedtls_ecp_curve_info_from_grp_id(id);
+	const clu_curve* curve = clu_curve_by_id(id);
+	tbuf b = { 0 };
+	int ret = 0;
+
+	if(info == NULL || curve == NULL)
+	{
+		return -1;
+	}
+	tb_printf(&b, "EC-Parameters: (%u bit)\n", order_bits(id));
+	print_curve(&b, 0, curve);
+	if(b.s == NULL || fwrite(b.s, 1, b.len, out) != b.len)
+	{
+		ret = -1;
+	}
 	free(b.s);
 	return ret;
 }

@@ -54,6 +54,19 @@ place to record the next one found.
   10, serialval)` call is hardcoded to base 10.
 - **`genpkey -pkeyopt ec_param_enc:explicit` is refused** (mbedtls writes
   named curves only); OpenSSL can write explicit parameters.
+- **`ecparam` handles named curves only.** `-param_enc explicit` is refused,
+  explicit parameters can't be read (by `ecparam -in`, `genpkey -paramfile`
+  or `req -newkey ec:`; each gives OpenSSL's error, then the reason), and
+  `-genkey` with `-conv_form compressed`/`hybrid` is refused. Only mbedtls's
+  curves are listed and accepted; `-rand`, `-writerand`, `-engine` and the
+  provider options aren't supported. Reading stdin, a failure names
+  `<stdin>` where OpenSSL prints `<NULL>`.
+- **Curve names are matched more loosely than OpenSSL's.** `genpkey` also
+  takes mbedtls's `secp256r1`/`secp192r1` (OpenSSL's `genpkey` refuses them),
+  and NIST names in any case (`p-256`).
+- **`ca -status` is not supported.** EasyRSA's default
+  (`EASYRSA_RAND_SN=yes`) runs it on every `sign-req`, so stock EasyRSA can't
+  sign; with `EASYRSA_RAND_SN no`, as Gargoyle sets, it isn't needed.
 - **`crl` lacks `-hash`/`-hash_old`, the trust-store options and the
   delta-CRL ones.** `-CApath`/`-CAstore`/`-no-CA*` have no mbedtls
   equivalent (`-CAfile`, optionally a PEM bundle, covers the same use);

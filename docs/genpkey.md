@@ -16,6 +16,7 @@ mbedtls-clu genpkey [options]
 | `-help` | | Display usage summary |
 | `-algorithm` | `rsa\|ec` | Public key algorithm — only these two are supported |
 | `-pkeyopt` | `opt:value` | Set an algorithm option — see table below |
+| `-paramfile` | `infile` | Make an EC key on the curve in an [`ecparam`](ecparam.md) file (PEM only, as OpenSSL), instead of `-algorithm`; giving both is OpenSSL's `Algorithm already set!` error. The file's curve wins over `ec_paramgen_curve`, and `rsa_keygen_bits` is an error, as OpenSSL (`genpkey/13`). EasyRSA makes its EC keys this way |
 | `-usedevrandom` | | Use `/dev/random` instead of the default entropy source (only available when built with `MBEDTLS_FS_IO`) |
 | `-out` | `outfile` | Output file (default stdout) |
 | `-outform` | `PEM\|DER` | Output format. As OpenSSL 3, PEM is PKCS#8 (`PRIVATE KEY`) and DER the traditional form |
@@ -29,7 +30,7 @@ mbedtls-clu genpkey [options]
 | Option | Applies to | Description |
 |---|---|---|
 | `rsa_keygen_bits:<bits>` | `-algorithm rsa` | RSA key size; default 2048 |
-| `ec_paramgen_curve:<curve>` (or `group:<curve>`) | `-algorithm ec` | EC curve, **required**: mbedtls's names (e.g. `secp256r1`) or OpenSSL's (`prime256v1`, `P-256`, `P-384`, `P-521`, ...) |
+| `ec_paramgen_curve:<curve>` (or `group:<curve>`) | `-algorithm ec` | EC curve, **required**: OpenSSL's names (`prime256v1`, `P-256`, `secp384r1`, `brainpoolP256r1`, ...), in any case, or mbedtls's (`secp256r1`), which OpenSSL's `genpkey` refuses |
 | `ec_param_enc:named_curve` | `-algorithm ec` | Accepted; `explicit` is refused, since mbedtls writes named curves only |
 
 Run `mbedtls-clu genpkey -help` for the full list of accepted curve names.
@@ -40,6 +41,8 @@ Run `mbedtls-clu genpkey -help` for the full list of accepted curve names.
 mbedtls-clu genpkey -algorithm rsa -pkeyopt rsa_keygen_bits:2048 -out rsa.key.pem
 mbedtls-clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:secp256r1 -out ec.key.pem
 mbedtls-clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:P-256 -out ec.key.pem -outpubkey ec.pub.pem
+mbedtls-clu ecparam -name secp384r1 -out secp384r1.pem
+mbedtls-clu genpkey -paramfile secp384r1.pem -out ec384.key.pem
 ```
 
 ## Known differences/gaps vs OpenSSL

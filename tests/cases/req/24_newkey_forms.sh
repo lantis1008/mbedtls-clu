@@ -23,20 +23,28 @@ assert_exit_zero "$LAST_EXIT" "-newkey rsa with default_bits should exit 0"
 case "$(bits bits.key)" in *"(3072 bit"*) ;; *) fail "default_bits should set the size, got: $(bits bits.key)" ;; esac
 
 for curve in prime256v1 secp384r1; do
-    for form in PEM DER; do
-        openssl ecparam -name "$curve" -outform "$form" -out "$curve.$form"
-        run_clu req -new -newkey "ec:$curve.$form" -keyout "$curve.$form.key" -subj /CN=ec -sha256 -out "$curve.$form.csr"
-        assert_exit_zero "$LAST_EXIT" "-newkey ec:$curve ($form) should exit 0"
-        assert_eq "$(openssl_out pkey -in "$curve.$form.key" -noout -text | grep 'ASN1 OID')" "ASN1 OID: $curve" \
-            "the key should be on $curve"
-        same_key "$curve.$form.key" "$curve.$form.csr"
-    done
+    openssl ecparam -name "$curve" -out "$curve.pem"
+    run_clu req -new -newkey "ec:$curve.pem" -keyout "$curve.key" -subj /CN=ec -sha256 -out "$curve.csr"
+    assert_exit_zero "$LAST_EXIT" "-newkey ec:$curve should exit 0"
+    assert_eq "$(openssl_out pkey -in "$curve.key" -noout -text | grep 'ASN1 OID')" "ASN1 OID: $curve" \
+        "the key should be on $curve"
+    same_key "$curve.key" "$curve.csr"
 done
+
+# The parameter file is PEM only, with openssl's errors
+openssl ecparam -name prime256v1 -outform DER -out p256.der
+run_clu req -new -newkey ec:p256.der -keyout der.key -subj /CN=ec -sha256 -out der.csr
+assert_exit_nonzero "$LAST_EXIT" "DER EC parameters should be refused, as openssl"
+assert_contains "$LAST_STDERR" "^Error reading parameter file p256.der$" "openssl's message"
+run_clu req -new -newkey ec:nosuch.pem -keyout none.key -subj /CN=ec -sha256 -out none.csr
+assert_exit_nonzero "$LAST_EXIT" "a missing parameter file should fail"
+assert_contains "$LAST_STDERR" "^Cannot open parameter file nosuch.pem$" "openssl's message"
 
 openssl ecparam -name prime256v1 -param_enc explicit -out explicit.pem
 run_clu req -new -newkey ec:explicit.pem -keyout explicit.key -subj /CN=ec -sha256 -out explicit.csr
 assert_exit_nonzero "$LAST_EXIT" "explicit EC parameters should be refused"
-assert_contains "$LAST_STDERR" "explicit parameters aren't supported" "the error should say why"
+assert_contains "$LAST_STDERR" "^Error reading parameter file explicit.pem$" "openssl's message"
+assert_contains "$LAST_STDERR" "Explicit EC parameters are not supported" "and why"
 
 # An empty MBEDTLS_CONF counts as unset, as with OPENSSL_CONF in openssl
 MBEDTLS_CONF= run_clu req -new -key rsa.key -subj /CN=empty -sha256 -out empty.csr

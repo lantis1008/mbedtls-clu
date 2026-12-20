@@ -29,6 +29,7 @@
 
 #include "genpkey.h"
 #include "clu_text.h"
+#include "clu_ec.h"
 
 #if defined(MBEDTLS_PK_WRITE_C) && defined(MBEDTLS_FS_IO) && \
     defined(MBEDTLS_ENTROPY_C) && defined(MBEDTLS_CTR_DRBG_C)
@@ -100,6 +101,7 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
     "    -help					Display this summary\n"												\
     "    -algorithm val			The public key algorithm: RSA or EC (any case)\n"								\
     "    -pkeyopt val			Set the public key algorithm option as opt:value\n"					\
+    "    -paramfile infile		EC parameters (PEM, from ecparam) for the key, instead of -algorithm\n"	\
     USAGE_DEV_RANDOM																				\
 	"\n\n Output options:\n"																		\
 	"    -out outfile			Output file (default: stdout)\n"														\
@@ -232,10 +234,14 @@ int genpkey_write_pubkey(mbedtls_pk_context* key, int format, const char* path)
 }
 
 typedef struct genpkey_opts {
+	int algo_set;
+	int already_set;
 	int algo;
+	int rsa_bits_set;
 	int rsa_keysize;
 	int ec_curve;
 	int ec_curve_paramenc;
+	const char* paramfile;
 } genpkey_opts;
 
 static void genpkey_usage(int requested)
@@ -244,40 +250,22 @@ static void genpkey_usage(int requested)
 
 	fputs(USAGE, f);
 #if defined(MBEDTLS_ECP_C)
-	const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_list();
-	fprintf(f, " available ec_curve values:\n");
-	for(; curve_info->name != NULL; curve_info++)
+	fprintf(f, " available ec_curve values (ecparam -list_curves describes them):\n");
+	for(const clu_curve* c = clu_curve_next(NULL); c != NULL; c = clu_curve_next(c))
 	{
-		fprintf(f, "    %s\n", curve_info->name);
+		fprintf(f, "    %s%s%s\n", c->sn, (c->nist != NULL ? ", " : ""), (c->nist != NULL ? c->nist : ""));
 	}
-	fprintf(f, "    (and openssl's prime256v1, P-256, P-384, P-521 and similar)\n");
 #endif /* MBEDTLS_ECP_C */
-}
-
-/* openssl's other names for the curves mbedtls knows */
-static const char* clu_curve_name(const char* name)
-{
-	static const char* const aliases[][2] = {
-		{ "prime192v1", "secp192r1" }, { "P-192", "secp192r1" },
-		{ "P-224", "secp224r1" },
-		{ "prime256v1", "secp256r1" }, { "P-256", "secp256r1" },
-		{ "P-384", "secp384r1" },
-		{ "P-521", "secp521r1" },
-	};
-	for(size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++)
-	{
-		if(strcasecmp(name, aliases[i][0]) == 0)
-		{
-			return aliases[i][1];
-		}
-	}
-	return name;
 }
 
 static int opt_algorithm(void* ctx, const char* name, const char* value)
 {
 	genpkey_opts* o = ctx;
 	(void)name;
+
+	/* Reported after parsing, without openssl's -help hint */
+	o->already_set |= o->algo_set;
+	o->algo_set = 1;
 
 	if(strcasecmp(value, "rsa") == 0)
 	{
@@ -292,6 +280,19 @@ static int opt_algorithm(void* ctx, const char* name, const char* value)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unsupported algorithm: %s\n", value);
 		return -1;
 	}
+	return 0;
+}
+
+static int opt_paramfile(void* ctx, const char* name, const char* value)
+{
+	genpkey_opts* o = ctx;
+	(void)name;
+
+	/* Reported after parsing, without openssl's -help hint */
+	o->already_set |= o->algo_set;
+	o->algo_set = 1;
+	o->algo = MBEDTLS_PK_ECKEY;
+	o->paramfile = value;
 	return 0;
 }
 
@@ -319,17 +320,18 @@ static int opt_pkeyopt(void* ctx, const char* name, const char* value)
 			return -1;
 		}
 		o->rsa_keysize = (int)bits;
+		o->rsa_bits_set = 1;
 	}
 	else if((klen == strlen("ec_paramgen_curve") && strncmp(value, "ec_paramgen_curve", klen) == 0) ||
 		(klen == strlen("group") && strncmp(value, "group", klen) == 0))
 	{
-		const mbedtls_ecp_curve_info* curve_info = mbedtls_ecp_curve_info_from_name(clu_curve_name(v));
-		if(curve_info == NULL)
+		const clu_curve* curve = clu_curve_by_name(v);
+		if(curve == NULL)
 		{
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Unknown curve: %s\n", v);
 			return -1;
 		}
-		o->ec_curve = curve_info->grp_id;
+		o->ec_curve = curve->id;
 	}
 	else if(klen == strlen("ec_param_enc") && strncmp(value, "ec_param_enc", klen) == 0)
 	{
@@ -390,50 +392,6 @@ int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bi
     return -1;
 }
 
-#if defined(MBEDTLS_ECP_C)
-int genpkey_read_ec_params(const char* path, mbedtls_ecp_group_id* grp_id)
-{
-    size_t len;
-    unsigned char* data = (unsigned char*)clu_read_file(path, &len);
-    mbedtls_pem_context pem;
-    const unsigned char* der = data;
-    size_t der_len = len;
-    size_t used;
-    unsigned char* p;
-    size_t oid_len;
-    mbedtls_asn1_buf oid;
-    int ret = -1;
-
-    if (data == NULL) {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Can't read EC parameters %s: %s\n", path, strerror(errno));
-        return -1;
-    }
-    mbedtls_pem_init(&pem);
-    if (mbedtls_pem_read_buffer(&pem, "-----BEGIN EC PARAMETERS-----", "-----END EC PARAMETERS-----",
-                                data, NULL, 0, &used) == 0) {
-        der = mbedtls_pem_get_buffer(&pem, &der_len);
-    }
-
-    /* A named curve is just its OID; explicit parameters are a SEQUENCE */
-    p = (unsigned char*)der;
-    if (der_len > 0 && mbedtls_asn1_get_tag(&p, der + der_len, &oid_len, MBEDTLS_ASN1_OID) == 0) {
-        oid.tag = MBEDTLS_ASN1_OID;
-        oid.p = p;
-        oid.len = oid_len;
-        if (mbedtls_oid_get_ec_grp(&oid, grp_id) == 0) {
-            ret = 0;
-        } else {
-            mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Unsupported curve in EC parameters %s\n", path);
-        }
-    } else {
-        mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s doesn't hold named-curve EC parameters "
-                               "(explicit parameters aren't supported)\n", path);
-    }
-    mbedtls_pem_free(&pem);
-    free(data);
-    return ret;
-}
-#endif /* MBEDTLS_ECP_C */
 
 int genpkey_main(int argc, char** argv, int argi)
 {
@@ -455,10 +413,11 @@ int genpkey_main(int argc, char** argv, int argi)
     memset(buf, 0, sizeof(buf));
 	
 	
-	genpkey_opts o = { DFL_TYPE, DFL_RSA_KEYSIZE, 0, DFL_EC_PARAMENC };
+	genpkey_opts o = { 0, 0, DFL_TYPE, 0, DFL_RSA_KEYSIZE, 0, DFL_EC_PARAMENC, NULL };
 	const clu_opt opts[] = {
 		{ "-algorithm",    CLU_OPT_FN_ARG, &o,              0, opt_algorithm },
 		{ "-pkeyopt",      CLU_OPT_FN_ARG, &o,              0, opt_pkeyopt },
+		{ "-paramfile",    CLU_OPT_FN_ARG, &o,              0, opt_paramfile },
 		{ "-out",          CLU_OPT_STR,    &outfile,        0, NULL },
 		{ "-outform",      CLU_OPT_FORMAT, &output_format,  0, NULL },
 		{ "-text",         CLU_OPT_FLAG,   &text,           1, NULL },
@@ -477,7 +436,30 @@ int genpkey_main(int argc, char** argv, int argi)
 		case CLU_OPTS_ERROR:
 			goto exit;
 	}
-	if(o.algo == MBEDTLS_PK_ECKEY && o.ec_curve == 0)
+	if(o.already_set)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Algorithm already set!\n");
+		goto exit;
+	}
+	if(o.paramfile != NULL)
+	{
+		/* As openssl: PEM only; the file's curve wins over ec_paramgen_curve */
+		mbedtls_ecp_group_id grp_id;
+		if(o.rsa_bits_set)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Error setting rsa_keygen_bits:%d parameter:\n", o.rsa_keysize);
+			goto exit;
+		}
+		if((ret = clu_ec_params_read(o.paramfile, FORMAT_PEM, &grp_id)) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, (ret == CLU_EC_ENOFILE ? "Can't open parameter file %s\n" :
+				"Error reading parameter file %s\n"), o.paramfile);
+			clu_ec_params_hint(ret);
+			goto exit;
+		}
+		o.ec_curve = grp_id;
+	}
+	else if(o.algo == MBEDTLS_PK_ECKEY && o.ec_curve == 0)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: -algorithm ec needs a curve: -pkeyopt ec_paramgen_curve:<curve>\n");
 		goto exit;
