@@ -179,11 +179,21 @@ int ca_db_load(ca_db* db, const char* path)
 	return load_attr(db);
 }
 
+/* As openssl's index: leading zeros don't count */
+static const char* serial_digits(const char* s)
+{
+	while(s[0] == '0' && s[1] != '\0')
+	{
+		s++;
+	}
+	return s;
+}
+
 ca_db_entry* ca_db_find_serial(ca_db* db, const char* serial)
 {
 	for(size_t i = 0; i < db->count; i++)
 	{
-		if(strcasecmp(db->entries[i].serial, serial) == 0)
+		if(strcasecmp(serial_digits(db->entries[i].serial), serial_digits(serial)) == 0)
 		{
 			return &db->entries[i];
 		}

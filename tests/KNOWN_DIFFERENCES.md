@@ -64,9 +64,6 @@ place to record the next one found.
 - **Curve names are matched more loosely than OpenSSL's.** `genpkey` also
   takes mbedtls's `secp256r1`/`secp192r1` (OpenSSL's `genpkey` refuses them),
   and NIST names in any case (`p-256`).
-- **`ca -status` is not supported.** EasyRSA's default
-  (`EASYRSA_RAND_SN=yes`) runs it on every `sign-req`, so stock EasyRSA can't
-  sign; with `EASYRSA_RAND_SN no`, as Gargoyle sets, it isn't needed.
 - **`crl` lacks `-hash`/`-hash_old`, the trust-store options and the
   delta-CRL ones.** `-CApath`/`-CAstore`/`-no-CA*` have no mbedtls
   equivalent (`-CAfile`, optionally a PEM bundle, covers the same use);

@@ -85,6 +85,7 @@
 	"    -crlexts val			CRL extension section (override value in config file)\n"					\
 	"    -revoke infile			Revoke a cert (given in file)\n"											\
 	"    -updatedb				Mark expired database entries\n"										\
+	"    -status val			Shows the certificate status given the serial number\n"				\
 	"\n\n Parameters:\n"																					\
 	"    certreq				Certificate request to be signed (optional)\n"
 
@@ -283,6 +284,62 @@ static int accept_any_ext(void* ctx, mbedtls_x509_crt const* crt, mbedtls_x509_b
 	return 0;
 }
 
+/* -status, as openssl's get_certificate_status: stderr only; openssl then exits 1 whatever the answer */
+static void ca_status(const char* database, const char* serial_in)
+{
+	static const struct { char type; const char* name; } types[] = {
+		{ 'V', "Valid" }, { 'R', "Revoked" }, { 'E', "Expired" }, { 'S', "Suspended" },
+	};
+	size_t n = strlen(serial_in);
+	char* serial = xmalloc(n + 2);
+	const ca_db_entry* e;
+	ca_db db;
+	int ok = 0;
+
+	ca_db_init(&db);
+	if(database == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: -status needs a database in the config\n");
+		free(serial);
+		return;
+	}
+	if(ca_db_load(&db, database) != 0)
+	{
+		free(serial);
+		ca_db_free(&db);
+		return;
+	}
+	/* An odd number of digits gets a leading zero */
+	snprintf(serial, n + 2, "%s%s", (n % 2 ? "0" : ""), serial_in);
+	clu_str_upper(serial);
+	if((e = ca_db_find_serial(&db, serial)) == NULL)
+	{
+		fprintf(stderr, "Serial %s not present in db.\n", serial);
+	}
+	else
+	{
+		size_t i;
+		for(i = 0; i < sizeof(types) / sizeof(types[0]) && types[i].type != e->status[0]; i++)
+		{
+		}
+		if(i < sizeof(types) / sizeof(types[0]))
+		{
+			fprintf(stderr, "%s=%s (%c)\n", serial, types[i].name, e->status[0]);
+			ok = 1;
+		}
+		else
+		{
+			fprintf(stderr, "%s=Unknown (%c).\n", serial, e->status[0]);
+		}
+	}
+	if(!ok)
+	{
+		fprintf(stderr, "Error verifying serial %s!\n", serial_in);
+	}
+	free(serial);
+	ca_db_free(&db);
+}
+
 /* As openssl's write_new_certificate: X509_print's text (unless -notext), then the PEM; closes f */
 static int write_issued(FILE* f, const char* path, const mbedtls_x509_crt* crt, int notext)
 {
@@ -407,6 +464,7 @@ int ca_main(int argc, char** argv, int argi)
 	int ignored = 0;
 	int notext = 0;
 	int updatedb = 0;
+	const char* status_serial = NULL;
 	const char* policy_in = NULL;
 	int preserve = 0;
 	int noemail = 0;
@@ -420,6 +478,7 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-dateopt",    CLU_OPT_FN_ARG, &ignored,          0, clu_opt_dateopt },
 		{ "-notext",     CLU_OPT_FLAG,   &notext,           1, NULL },
 		{ "-updatedb",   CLU_OPT_FLAG,   &updatedb,         1, NULL },
+		{ "-status",     CLU_OPT_STR,    &status_serial,    0, NULL },
 		{ "-outdir",     CLU_OPT_STR,    &outdir_in,        0, NULL },
 		{ "-in",         CLU_OPT_STR,    &csr_infile,       0, NULL },
 		{ "-inform",     CLU_OPT_FORMAT, &input_csr_format, 0, NULL },
@@ -486,7 +545,7 @@ int ca_main(int argc, char** argv, int argi)
 		goto exit;
 	}
 	// Without -out the certificate or CRL goes to stdout, as with openssl
-	if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl && !updatedb)
+	if(csr_infile == NULL && crtrevoke_in == NULL && !gencrl && !updatedb && status_serial == NULL)
 	{
 		clu_usage(USAGE, 0);
 		goto exit;
@@ -581,6 +640,13 @@ int ca_main(int argc, char** argv, int argi)
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_md %s\n", conf_default_md);
 	
 	
+	/* -status needs only the database, and does nothing else */
+	if(status_serial != NULL)
+	{
+		ca_status(conf_database, status_serial);
+		goto exit;
+	}
+
 	// Set the CA keyfile
 	if(key_filein == NULL && conf_private_key == NULL)
 	{

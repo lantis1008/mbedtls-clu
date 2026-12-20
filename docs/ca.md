@@ -44,6 +44,7 @@ and **`-revoke`**.
 | `-notext` | | Write the certificate as PEM only. Without it, as openssl, the PEM follows the certificate's text |
 | `-outdir` | `dir` | Where the copy of each certificate goes, instead of `new_certs_dir` |
 | `-updatedb` | | Mark expired database entries `E` (printing `<serial>=Expired`); alone, or before another operation |
+| `-status` | `serial` | Print the serial's database entry on stderr (`1000=Valid (V)`, `Revoked`, `Expired`, `Suspended`, or `Serial … not present in db.`), as OpenSSL: an odd number of digits gets a leading `0`, leading zeros don't count, and nothing else is done (`-updatedb`, signing, `-revoke` and `-gencrl` are skipped). Only the database is needed. As OpenSSL, the exit code is always 1. EasyRSA's random serials (its default `EASYRSA_RAND_SN=yes`) rely on it (`ca/31`, `easyrsa/06`) |
 | `-name`, `-section` | `val` | **Always a usage error** — CA section selection is config-file-only, not exposed on the CLI |
 | `-policy` | `val` | The policy section, instead of the config's `policy` |
 | `-preserveDN` | | Keep the request's subject as it is, rather than as the policy orders it |
