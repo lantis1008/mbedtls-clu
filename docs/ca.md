@@ -88,9 +88,16 @@ mbedtls-clu ca -config ca.cnf -keyfile ca.key.pem -cert ca.cert.pem \
     -revoke signed.pem
 ```
 
-Sign with an additional extensions file:
+Sign with an additional extensions file, for example a server
+certificate with a subjectAltName, as EasyRSA's `sign-req` does:
 
 ```sh
+cat > server_ext.cnf <<'EOF'
+basicConstraints = CA:FALSE
+extendedKeyUsage = serverAuth
+keyUsage = digitalSignature,keyEncipherment
+subjectAltName = DNS:server.example.com, IP:192.0.2.10
+EOF
 mbedtls-clu ca -config ca.cnf -keyfile ca.key.pem -cert ca.cert.pem \
     -in req.csr.pem -out signed.pem -days 365 -md sha256 -extfile server_ext.cnf
 ```

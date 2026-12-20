@@ -115,6 +115,10 @@ place to record the next one found.
   adds both when the extension section doesn't mention them; mbedtls-clu
   writes only the extensions listed. The comparison tests (`ca/16`,
   `req/21`) list them explicitly.
+- **Some `subjectAltName` forms are refused**: `email:copy`/`email:move`
+  (copy the subject's email address), `dirName:` and `otherName:`. They
+  fail with an "unsupported" error rather than being written differently
+  (`req/26`). `DNS`, `IP`, `email`, `URI` and `RID` match openssl.
 - **`authorityKeyIdentifier = issuer` writes the key id only.** OpenSSL
   also adds the issuer name and serial; mbedtls has no API for them.
   Key identifiers are always non-critical.

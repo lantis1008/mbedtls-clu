@@ -19,6 +19,8 @@
 #ifndef MBEDTLSCLU_CONF
 #define MBEDTLSCLU_CONF
 
+#include <stddef.h>
+
 /* Keys before the first [section] header live in this section */
 #define CLU_CONF_DEFAULT_SECTION	"default"
 
@@ -36,5 +38,10 @@ const char* clu_conf_get_in(const clu_conf* conf, const char* section, const cha
 int clu_conf_has_section(const clu_conf* conf, const char* section);
 /* clu_conf_get for a key naming another section. Warns and returns NULL if that section is missing */
 const char* clu_conf_get_section(const clu_conf* conf, const char* section, const char* key);
+/*
+ * Walk section's keys in file order, starting with *pos = 0; returns 0 at the end.
+ * A repeated key is seen once, at its last definition, as in openssl
+ */
+int clu_conf_next(const clu_conf* conf, const char* section, size_t* pos, const char** key, const char** value);
 
 #endif

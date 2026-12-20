@@ -172,6 +172,31 @@ const char* clu_conf_get_section(const clu_conf* conf, const char* section, cons
 	return name;
 }
 
+int clu_conf_next(const clu_conf* conf, const char* section, size_t* pos, const char** key, const char** value)
+{
+	if(conf == NULL)
+	{
+		return 0;
+	}
+	if(section == NULL)
+	{
+		section = CLU_CONF_DEFAULT_SECTION;
+	}
+	while(*pos < conf->count)
+	{
+		const clu_conf_entry* e = &conf->entries[(*pos)++];
+		if(e->key == NULL || strcmp(e->section, section) != 0 ||
+			clu_conf_get_in(conf, section, e->key) != e->value)
+		{
+			continue;
+		}
+		*key = e->key;
+		*value = e->value;
+		return 1;
+	}
+	return 0;
+}
+
 static int is_name_char(char c)
 {
 	return isalnum((unsigned char)c) || c == '_';

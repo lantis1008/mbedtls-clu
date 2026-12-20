@@ -73,6 +73,7 @@ basicConstraints        = critical,CA:TRUE
 keyUsage                 = critical,digitalSignature,keyCertSign
 extendedKeyUsage          = serverAuth
 nsCertType                 = server
+subjectAltName            = DNS:www.example.com, IP:192.0.2.1
 ```
 
 `req` and `ca` share the same extension builder, with openssl's syntax:
@@ -91,6 +92,13 @@ nsCertType                 = server
   or a dotted OID such as `1.3.6.1.4.1.311.20.2.2`.
 - `nsCertType`: `client`, `server`, `email`, `objsign`, `reserved`,
   `sslCA`, `emailCA`, `objCA`.
+- `subjectAltName`: `DNS:`, `IP:` (IPv4 or IPv6), `email:`, `URI:` and
+  `RID:` (a dotted OID) entries, in the order given. Or `@section`, naming
+  a section whose keys are the types, with any `.suffix` ignored so a type
+  can repeat (`DNS.1 = a.example.com`, `DNS.2 = b.example.com`). In `ca`,
+  the section is looked up in the file the value came from (`-extfile` or
+  the config). `email:copy`/`email:move`, `dirName:` and `otherName:` are
+  refused.
 
 Names match case-insensitively. An unknown value is an error, as in
 OpenSSL. Unlike OpenSSL 3, no subjectKeyIdentifier or
@@ -134,14 +142,14 @@ crl_extensions  = crl_ext           # not read; CRLs always carry authorityKeyId
 
 Same tag set as `req`'s `[v3_ext]` above
 (`subjectKeyIdentifier`/`authorityKeyIdentifier`/`basicConstraints`/
-`keyUsage`/`extendedKeyUsage`/`nsCertType`), plus `-extfile <file>` on the
+`keyUsage`/`extendedKeyUsage`/`nsCertType`/`subjectAltName`), plus `-extfile <file>` on the
 command line can supply an additional standalone extensions file
 (`ca -extfile ext.cnf`). As in OpenSSL, its extensions are read from the
 section named by an `extensions` key at the top of the file, or else from
 the keys before any `[section]` header. Unlike OpenSSL, they are merged
-over the config's `x509_extensions` section rather than replacing it. Note `-extfile` is accepted by the argument parser but
-is **not listed in `ca -help`'s own usage text** — a real gap between the
-tool's self-documentation and its behavior.
+over the config's `x509_extensions` section rather than replacing it.
+EasyRSA's `sign-req` passes the certificate type's extensions plus a
+`subjectAltName` this way.
 
 ## Full worked examples
 

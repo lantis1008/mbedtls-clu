@@ -22,12 +22,14 @@
 #include "mbedtls/asn1write.h"
 #include "mbedtls/oid.h"
 
+#include <arpa/inet.h>
+
 #define EXT_BAD_INPUT	MBEDTLS_ERR_X509_BAD_INPUT_DATA
 
 /* The extensions we write, in the order we add them */
 static const char* const ext_keys[] = {
 	"basicConstraints", "subjectKeyIdentifier", "authorityKeyIdentifier",
-	"keyUsage", "extendedKeyUsage", "nsCertType",
+	"keyUsage", "extendedKeyUsage", "nsCertType", "subjectAltName",
 };
 
 typedef struct named_bit {
@@ -80,6 +82,7 @@ static const named_oid ext_key_usages[] = {
 
 /* An extension value split on commas, with a leading "critical" removed */
 typedef struct ext_value {
+	const clu_conf* conf;
 	const char* key;
 	const char* raw;
 	char** tokens;
@@ -88,17 +91,26 @@ typedef struct ext_value {
 	int critical;
 } ext_value;
 
-static const char* ext_lookup(const clu_ext_source* src, const char* key)
+/* from, if given, is set to the file the value came from */
+static const char* ext_lookup(const clu_ext_source* src, const char* key, const clu_conf** from)
 {
 	const char* value = NULL;
 
 	if(src->override != NULL)
 	{
 		value = clu_conf_get_in(src->override, src->override_section, key);
+		if(from != NULL)
+		{
+			*from = src->override;
+		}
 	}
 	if(value == NULL && src->section != NULL)
 	{
 		value = clu_conf_get_in(src->conf, src->section, key);
+		if(from != NULL)
+		{
+			*from = src->conf;
+		}
 	}
 	return value;
 }
@@ -394,13 +406,218 @@ static int add_ext_key_usage(mbedtls_x509write_cert* crt, const ext_value* v)
 		v->critical, c, len);
 }
 
+/* One GeneralName: an implicitly tagged primitive value */
+typedef struct gen_name {
+	unsigned char tag;
+	const unsigned char* data;
+	size_t len;
+	unsigned char* owned;
+} gen_name;
+
+typedef struct gen_names {
+	gen_name* v;
+	size_t count;
+	size_t cap;
+} gen_names;
+
+static void gen_names_free(gen_names* names)
+{
+	for(size_t i = 0; i < names->count; i++)
+	{
+		mbedtls_free(names->v[i].owned);
+	}
+	free(names->v);
+}
+
+static gen_name* gen_names_push(gen_names* names)
+{
+	if(names->count == names->cap)
+	{
+		size_t cap = (names->cap == 0 ? 4 : names->cap * 2);
+		gen_name* bigger = xmalloc(cap * sizeof(*bigger));
+		if(names->v != NULL)
+		{
+			memcpy(bigger, names->v, names->count * sizeof(*bigger));
+			free(names->v);
+		}
+		names->v = bigger;
+		names->cap = cap;
+	}
+	memset(&names->v[names->count], 0, sizeof(gen_name));
+	return &names->v[names->count++];
+}
+
+/* type is DNS, IP, email, URI or RID; a ".suffix" (DNS.1 in a section) is ignored */
+static int san_add(gen_names* names, const ext_value* v, const char* type, size_t type_len, const char* value)
+{
+	static const struct { const char* name; unsigned char tag; } types[] = {
+		{ "email", 1 }, { "DNS", 2 }, { "URI", 6 }, { "IP", 7 }, { "RID", 8 },
+		{ "otherName", 0 }, { "dirName", 4 }, { NULL, 0 }
+	};
+	unsigned char ip[16];
+	gen_name* gn;
+	int t = 0;
+
+	while(types[t].name != NULL && (strlen(types[t].name) != type_len ||
+		strncasecmp(types[t].name, type, type_len) != 0))
+	{
+		t++;
+	}
+	if(types[t].name == NULL)
+	{
+		return ext_error(v, "unknown name type in", type);
+	}
+	if(types[t].tag == 0 || types[t].tag == 4)
+	{
+		return ext_error(v, "unsupported name type", types[t].name);
+	}
+	if(value[0] == '\0')
+	{
+		return ext_error(v, "missing value for", types[t].name);
+	}
+	if(types[t].tag == 1 && (strcmp(value, "copy") == 0 || strcmp(value, "move") == 0))
+	{
+		return ext_error(v, "email:copy and email:move are unsupported", NULL);
+	}
+
+	gn = gen_names_push(names);
+	gn->tag = MBEDTLS_ASN1_CONTEXT_SPECIFIC | types[t].tag;
+	gn->data = (const unsigned char*)value;
+	gn->len = strlen(value);
+	if(types[t].tag == 7)
+	{
+		if(inet_pton(AF_INET, value, ip) == 1)
+		{
+			gn->len = 4;
+		}
+		else if(inet_pton(AF_INET6, value, ip) == 1)
+		{
+			gn->len = 16;
+		}
+		else
+		{
+			names->count--;
+			return ext_error(v, "bad IP address", value);
+		}
+		gn->owned = mbedtls_calloc(1, gn->len);
+		if(gn->owned == NULL)
+		{
+			names->count--;
+			return MBEDTLS_ERR_X509_ALLOC_FAILED;
+		}
+		memcpy(gn->owned, ip, gn->len);
+		gn->data = gn->owned;
+	}
+	else if(types[t].tag == 8)
+	{
+		mbedtls_asn1_buf oid = { 0 };
+		if(value[0] < '0' || value[0] > '9' || mbedtls_oid_from_numeric_string(&oid, value, strlen(value)) != 0)
+		{
+			names->count--;
+			return ext_error(v, "bad OID", value);
+		}
+		gn->owned = oid.p;
+		gn->data = oid.p;
+		gn->len = oid.len;
+	}
+	return 0;
+}
+
+/* Inline "type:value, ..." or "@section" whose keys are types (DNS.1 = ...), as openssl */
+static int san_collect(gen_names* names, const ext_value* v)
+{
+	const char* first = v->tokens[v->first];
+	int ret = 0;
+
+	if(first[0] == '@')
+	{
+		const char* section = first + 1;
+		const char* key;
+		const char* value;
+		size_t pos = 0;
+
+		if(v->count - v->first != 1)
+		{
+			return ext_error(v, "@section must be the only value", NULL);
+		}
+		if(!clu_conf_has_section(v->conf, section))
+		{
+			return ext_error(v, "missing section", section);
+		}
+		while(ret == 0 && clu_conf_next(v->conf, section, &pos, &key, &value))
+		{
+			const char* dot = strchr(key, '.');
+			ret = san_add(names, v, key, (dot != NULL ? (size_t)(dot - key) : strlen(key)), value);
+		}
+		return ret;
+	}
+	for(unsigned long i = v->first; i < v->count && ret == 0; i++)
+	{
+		const char* tok = v->tokens[i];
+		const char* colon = strchr(tok, ':');
+		if(colon == NULL)
+		{
+			return ext_error(v, "expected type:value, got", tok);
+		}
+		ret = san_add(names, v, tok, (size_t)(colon - tok), colon + 1);
+	}
+	return ret;
+}
+
+static int add_subject_alt_name(mbedtls_x509write_cert* crt, const ext_value* v)
+{
+	gen_names names = { 0 };
+	unsigned char* buf = NULL;
+	unsigned char* c;
+	size_t size = 8;
+	size_t len = 0;
+	int ret;
+
+	if((ret = san_collect(&names, v)) != 0)
+	{
+		goto exit;
+	}
+	if(names.count == 0)
+	{
+		ret = ext_error(v, "no names", NULL);
+		goto exit;
+	}
+	for(size_t i = 0; i < names.count; i++)
+	{
+		size += names.v[i].len + 8;
+	}
+	buf = xmalloc(size);
+	c = buf + size;
+	/* Written backwards, so walk the list from the end to keep its order */
+	for(size_t i = names.count; i > 0; i--)
+	{
+		const gen_name* gn = &names.v[i - 1];
+		size_t gn_len = 0;
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(gn_len, mbedtls_asn1_write_raw_buffer(&c, buf, gn->data, gn->len));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(gn_len, mbedtls_asn1_write_len(&c, buf, gn_len));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(gn_len, mbedtls_asn1_write_tag(&c, buf, gn->tag));
+		len += gn_len;
+	}
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
+	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	ret = ext_set(crt, MBEDTLS_OID_SUBJECT_ALT_NAME, MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), v->critical, c, len);
+	goto exit;
+
+cleanup:
+	clu_err(ret, "Writing subjectAltName");
+exit:
+	free(buf);
+	gen_names_free(&names);
+	return ret;
+}
+
 typedef int (*ext_adder)(mbedtls_x509write_cert* crt, const ext_value* v);
 
 int clu_x509_has_extensions(const clu_ext_source* src)
 {
 	for(size_t i = 0; i < sizeof(ext_keys) / sizeof(ext_keys[0]); i++)
 	{
-		if(ext_lookup(src, ext_keys[i]) != NULL)
+		if(ext_lookup(src, ext_keys[i], NULL) != NULL)
 		{
 			return 1;
 		}
@@ -413,13 +630,14 @@ int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* s
 	/* Same order as ext_keys */
 	static const ext_adder adders[] = {
 		add_basic_constraints, add_subject_key_identifier, add_authority_key_identifier,
-		add_key_usage, add_ext_key_usage, add_ns_cert_type,
+		add_key_usage, add_ext_key_usage, add_ns_cert_type, add_subject_alt_name,
 	};
 	int ret = 0;
 
 	for(size_t i = 0; i < sizeof(ext_keys) / sizeof(ext_keys[0]) && ret == 0; i++)
 	{
-		const char* raw = ext_lookup(src, ext_keys[i]);
+		const clu_conf* from = NULL;
+		const char* raw = ext_lookup(src, ext_keys[i], &from);
 		ext_value v;
 
 		if(raw == NULL)
@@ -430,6 +648,7 @@ int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* s
 		{
 			break;
 		}
+		v.conf = from;
 		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG, "Adding %s = %s\n", ext_keys[i], raw);
 		ret = adders[i](crt, &v);
 		clu_strv_free(v.tokens);
