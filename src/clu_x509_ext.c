@@ -22,6 +22,7 @@
 #include "mbedtls/asn1write.h"
 #include "mbedtls/md.h"
 #include "mbedtls/oid.h"
+#include "mbedtls/pem.h"
 #include "x509_create.h"
 
 #include <arpa/inet.h>
@@ -33,6 +34,15 @@ static const char* const ext_keys[] = {
 	"basicConstraints", "subjectKeyIdentifier", "authorityKeyIdentifier",
 	"keyUsage", "extendedKeyUsage", "nsCertType", "subjectAltName",
 };
+#define EXT_OID(o)	{ o, MBEDTLS_OID_SIZE(o) }
+/* Same order as ext_keys */
+static const struct { const char* oid; size_t len; } ext_oids[] = {
+	EXT_OID(MBEDTLS_OID_BASIC_CONSTRAINTS), EXT_OID(MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER),
+	EXT_OID(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER), EXT_OID(MBEDTLS_OID_KEY_USAGE),
+	EXT_OID(MBEDTLS_OID_EXTENDED_KEY_USAGE), EXT_OID(MBEDTLS_OID_NS_CERT_TYPE),
+	EXT_OID(MBEDTLS_OID_SUBJECT_ALT_NAME),
+};
+enum { EXT_SKI = 1, EXT_AKI = 2 };
 
 typedef struct named_bit {
 	const char* name;
@@ -83,8 +93,11 @@ static const named_oid ext_key_usages[] = {
 };
 
 /* What the key identifiers need: the certificate being built and its issuer */
+/* The writer is a certificate's (crt) or a request's (csr) */
 typedef struct ext_ctx {
 	mbedtls_x509write_cert* crt;
+	mbedtls_x509write_csr* csr;
+	mbedtls_pk_context* subject_key;
 	const mbedtls_x509_crt* issuer_crt;	/* NULL when self-signed by req */
 	int self_signed;					/* the subject key is the issuer key */
 } ext_ctx;
@@ -151,10 +164,11 @@ static int ext_split(ext_value* v, const char* key, const char* raw)
 	return 0;
 }
 
-static int ext_set(mbedtls_x509write_cert* crt, const char* oid, size_t oid_len, int critical,
+static int ext_set(const ext_ctx* x, const char* oid, size_t oid_len, int critical,
 	const unsigned char* val, size_t len)
 {
-	int ret = mbedtls_x509write_crt_set_extension(crt, oid, oid_len, critical, val, len);
+	int ret = (x->csr != NULL ? mbedtls_x509write_csr_set_extension(x->csr, oid, oid_len, critical, val, len) :
+		mbedtls_x509write_crt_set_extension(x->crt, oid, oid_len, critical, val, len));
 	if(ret != 0)
 	{
 		clu_err(ret, "Adding an extension");
@@ -205,7 +219,6 @@ static int parse_bool(const char* s, int* out)
 
 static int add_basic_constraints(const ext_ctx* x, const ext_value* v)
 {
-	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[16];
 	unsigned char* c = buf + sizeof(buf);
 	size_t len = 0;
@@ -250,7 +263,7 @@ static int add_basic_constraints(const ext_ctx* x, const ext_value* v)
 	}
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
-	return ext_set(crt, MBEDTLS_OID_BASIC_CONSTRAINTS, MBEDTLS_OID_SIZE(MBEDTLS_OID_BASIC_CONSTRAINTS),
+	return ext_set(x, MBEDTLS_OID_BASIC_CONSTRAINTS, MBEDTLS_OID_SIZE(MBEDTLS_OID_BASIC_CONSTRAINTS),
 		v->critical, c, len);
 }
 
@@ -270,13 +283,13 @@ static int key_hash(mbedtls_pk_context* key, unsigned char hash[20])
 }
 #endif
 
-static int keyid_set(mbedtls_x509write_cert* crt, const char* oid, size_t oid_len, int critical,
+static int keyid_set(const ext_ctx* x, const char* oid, size_t oid_len, int critical,
 	unsigned char* buf, unsigned char* c, size_t len)
 {
 	int ret;
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
-	return ext_set(crt, oid, oid_len, critical, c, len);
+	return ext_set(x, oid, oid_len, critical, c, len);
 }
 
 static int add_subject_key_identifier(const ext_ctx* x, const ext_value* v)
@@ -288,7 +301,9 @@ static int add_subject_key_identifier(const ext_ctx* x, const ext_value* v)
 	}
 	if(strcasecmp(v->tokens[v->first], "none") == 0)
 	{
-		return 0;
+		/* openssl writes it, empty, into a request */
+		return (x->csr == NULL ? 0 : ext_set(x, MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER,
+			MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER), v->critical, (const unsigned char*)"\x04", 2));
 	}
 #if defined(MBEDTLS_MD_CAN_SHA1)
 	{
@@ -298,13 +313,13 @@ static int add_subject_key_identifier(const ext_ctx* x, const ext_value* v)
 		size_t len = 0;
 		int ret;
 
-		if((ret = key_hash(x->crt->MBEDTLS_PRIVATE(subject_key), hash)) != 0)
+		if((ret = key_hash(x->subject_key, hash)) != 0)
 		{
 			clu_err(ret, "Hashing the subject key");
 			return ret;
 		}
 		MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_octet_string(&c, buf, hash, sizeof(hash)));
-		return ext_set(x->crt, MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER,
+		return ext_set(x, MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER,
 			MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER), v->critical, c, len);
 	}
 #else
@@ -336,7 +351,9 @@ static int add_authority_key_identifier(const ext_ctx* x, const ext_value* v)
 
 	if(v->count - v->first == 1 && strcmp(v->tokens[v->first], "none") == 0)
 	{
-		return 0;
+		/* openssl writes it, empty, into a request */
+		return (x->csr == NULL ? 0 : ext_set(x, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
+			MBEDTLS_OID_SIZE(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER), v->critical, (const unsigned char*)"\x30", 2));
 	}
 	for(unsigned long i = v->first; i < v->count; i++)
 	{
@@ -353,6 +370,10 @@ static int add_authority_key_identifier(const ext_ctx* x, const ext_value* v)
 		{
 			return ext_error(v, "unknown value", t);
 		}
+	}
+	if(x->csr != NULL)
+	{
+		return ext_error(v, "no issuer certificate", NULL);
 	}
 
 	if(keyid == 2 || (keyid == 1 && !x->self_signed))
@@ -431,7 +452,7 @@ static int add_authority_key_identifier(const ext_ctx* x, const ext_value* v)
 	}
 	if(len > 0)
 	{
-		ret = keyid_set(x->crt, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
+		ret = keyid_set(x, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
 			MBEDTLS_OID_SIZE(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER), v->critical, buf, c, len);
 	}
 	goto exit;
@@ -445,7 +466,6 @@ exit:
 
 static int add_key_usage(const ext_ctx* x, const ext_value* v)
 {
-	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[5];
 	unsigned char ku[2];
 	unsigned char* c = buf + sizeof(buf);
@@ -463,12 +483,11 @@ static int add_key_usage(const ext_ctx* x, const ext_value* v)
 	{
 		return ret;
 	}
-	return ext_set(crt, MBEDTLS_OID_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_KEY_USAGE), v->critical, c, (size_t)ret);
+	return ext_set(x, MBEDTLS_OID_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_KEY_USAGE), v->critical, c, (size_t)ret);
 }
 
 static int add_ns_cert_type(const ext_ctx* x, const ext_value* v)
 {
-	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[4];
 	unsigned char* c = buf + sizeof(buf);
 	unsigned char byte;
@@ -484,13 +503,12 @@ static int add_ns_cert_type(const ext_ctx* x, const ext_value* v)
 	{
 		return ret;
 	}
-	return ext_set(crt, MBEDTLS_OID_NS_CERT_TYPE, MBEDTLS_OID_SIZE(MBEDTLS_OID_NS_CERT_TYPE), v->critical, c, (size_t)ret);
+	return ext_set(x, MBEDTLS_OID_NS_CERT_TYPE, MBEDTLS_OID_SIZE(MBEDTLS_OID_NS_CERT_TYPE), v->critical, c, (size_t)ret);
 }
 
 /* Names from the table, or dotted OIDs as openssl allows */
 static int add_ext_key_usage(const ext_ctx* x, const ext_value* v)
 {
-	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[512];
 	unsigned char* c = buf + sizeof(buf);
 	size_t len = 0;
@@ -537,7 +555,7 @@ static int add_ext_key_usage(const ext_ctx* x, const ext_value* v)
 	}
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
 	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
-	return ext_set(crt, MBEDTLS_OID_EXTENDED_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_EXTENDED_KEY_USAGE),
+	return ext_set(x, MBEDTLS_OID_EXTENDED_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_EXTENDED_KEY_USAGE),
 		v->critical, c, len);
 }
 
@@ -701,7 +719,6 @@ static int san_collect(gen_names* names, const ext_value* v)
 
 static int add_subject_alt_name(const ext_ctx* x, const ext_value* v)
 {
-	mbedtls_x509write_cert* crt = x->crt;
 	gen_names names = { 0 };
 	unsigned char* buf = NULL;
 	unsigned char* c;
@@ -736,7 +753,7 @@ static int add_subject_alt_name(const ext_ctx* x, const ext_value* v)
 	}
 	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
 	MBEDTLS_ASN1_CHK_CLEANUP_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
-	ret = ext_set(crt, MBEDTLS_OID_SUBJECT_ALT_NAME, MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), v->critical, c, len);
+	ret = ext_set(x, MBEDTLS_OID_SUBJECT_ALT_NAME, MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), v->critical, c, len);
 	goto exit;
 
 cleanup:
@@ -755,18 +772,6 @@ static const ext_adder adders[] = {
 	add_key_usage, add_ext_key_usage, add_ns_cert_type, add_subject_alt_name,
 };
 #define EXT_COUNT	(sizeof(ext_keys) / sizeof(ext_keys[0]))
-
-int clu_x509_has_extensions(const clu_ext_source* src)
-{
-	for(size_t i = 0; i < EXT_COUNT; i++)
-	{
-		if(ext_lookup(src, ext_keys[i], NULL) != NULL)
-		{
-			return 1;
-		}
-	}
-	return 0;
-}
 
 static int ext_index(const char* key)
 {
@@ -815,79 +820,449 @@ static int same_public_key(mbedtls_pk_context* a, mbedtls_pk_context* b)
 	return la > 0 && la == lb && memcmp(ca, cb, (size_t)la) == 0;
 }
 
-int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* src)
+int clu_ext_copy_parse(const char* value, int* copy)
 {
-	ext_ctx x;
-	int seen[EXT_COUNT] = { 0 };
-	int order[EXT_COUNT];
-	const clu_conf* from[EXT_COUNT];
-	const char* value[EXT_COUNT];
-	int n = 0;
-	int ski = ext_index("subjectKeyIdentifier");
-	int aki = ext_index("authorityKeyIdentifier");
-	int ski_at = -1;
-	int aki_at = -1;
+	if(value == NULL || strcasecmp(value, "none") == 0)
+	{
+		*copy = CLU_EXT_COPY_NONE;
+	}
+	else if(strcasecmp(value, "copy") == 0)
+	{
+		*copy = CLU_EXT_COPY_ADD;
+	}
+	else if(strcasecmp(value, "copyall") == 0)
+	{
+		*copy = CLU_EXT_COPY_ALL;
+	}
+	else
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Invalid extension copy option: \"%s\"\n", value);
+		return -1;
+	}
+	return 0;
+}
+
+int clu_x509_has_extensions(const clu_ext_source* src)
+{
+	size_t pos = 0;
+	const char* key;
+	const char* raw;
+
+	for(size_t i = 0; i < EXT_COUNT; i++)
+	{
+		if(ext_lookup(src, ext_keys[i], NULL) != NULL)
+		{
+			return 1;
+		}
+	}
+	return clu_conf_next(src->addext, NULL, &pos, &key, &raw);
+}
+
+/* One extension to write: from a config value (kind is its ext_keys index), or DER copied from a request (kind -1) */
+typedef struct ext_entry {
+	int kind;
+	const char* value;
+	const clu_conf* from;
+	const unsigned char* oid;
+	size_t oid_len;
+	int critical;
+	const unsigned char* der;
+	size_t der_len;
+} ext_entry;
+
+typedef struct ext_list {
+	ext_entry* v;
+	size_t count;
+	size_t cap;
+} ext_list;
+
+static ext_entry* list_push(ext_list* l)
+{
+	if(l->count == l->cap)
+	{
+		size_t cap = (l->cap == 0 ? 8 : l->cap * 2);
+		ext_entry* bigger = xmalloc(cap * sizeof(*bigger));
+		if(l->v != NULL)
+		{
+			memcpy(bigger, l->v, l->count * sizeof(*bigger));
+			free(l->v);
+		}
+		l->v = bigger;
+		l->cap = cap;
+	}
+	memset(&l->v[l->count], 0, sizeof(ext_entry));
+	return &l->v[l->count++];
+}
+
+static void list_push_conf(ext_list* l, int kind, const char* value, const clu_conf* from)
+{
+	ext_entry* e = list_push(l);
+	e->kind = kind;
+	e->value = value;
+	e->from = from;
+	e->oid = (const unsigned char*)ext_oids[kind].oid;
+	e->oid_len = ext_oids[kind].len;
+}
+
+static long list_find(const ext_list* l, const unsigned char* oid, size_t oid_len)
+{
+	for(size_t i = 0; i < l->count; i++)
+	{
+		if(l->v[i].oid_len == oid_len && memcmp(l->v[i].oid, oid, oid_len) == 0)
+		{
+			return (long)i;
+		}
+	}
+	return -1;
+}
+
+static long list_find_kind(const ext_list* l, int kind)
+{
+	return list_find(l, (const unsigned char*)ext_oids[kind].oid, ext_oids[kind].len);
+}
+
+static void list_remove(ext_list* l, long i)
+{
+	memmove(&l->v[i], &l->v[i + 1], (l->count - (size_t)i - 1) * sizeof(ext_entry));
+	l->count--;
+}
+
+/* An extension of a request: critical points at its BOOLEAN's value byte, or is NULL */
+typedef int (*req_ext_fn)(void* ctx, const unsigned char* oid, size_t oid_len, unsigned char* critical,
+	const unsigned char* val, size_t val_len);
+
+/* Call fn for each extension in the extensionRequest attribute of a CertificationRequestInfo */
+static int req_ext_walk(unsigned char* p, size_t cri_len, req_ext_fn fn, void* ctx)
+{
+	const unsigned char* end = p + cri_len;
+	const unsigned char* attrs_end;
+	size_t len;
+	int ret;
+
+	/* version, subject, subjectPKInfo, [0] attributes */
+	if((ret = mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) != 0)
+	{
+		return ret;
+	}
+	end = p + len;
+	if((ret = mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_INTEGER)) != 0)
+	{
+		return ret;
+	}
+	p += len;
+	for(int i = 0; i < 2; i++)
+	{
+		if((ret = mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) != 0)
+		{
+			return ret;
+		}
+		p += len;
+	}
+	if(p == end)
+	{
+		return 0;
+	}
+	if((ret = mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED)) != 0)
+	{
+		return ret;
+	}
+	attrs_end = p + len;
+	while(p < attrs_end)
+	{
+		const unsigned char* attr_end;
+		const unsigned char* exts_end;
+
+		if((ret = mbedtls_asn1_get_tag(&p, attrs_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) != 0)
+		{
+			return ret;
+		}
+		attr_end = p + len;
+		if((ret = mbedtls_asn1_get_tag(&p, attr_end, &len, MBEDTLS_ASN1_OID)) != 0)
+		{
+			return ret;
+		}
+		if(MBEDTLS_OID_CMP_RAW(MBEDTLS_OID_PKCS9_CSR_EXT_REQ, p, len) != 0)
+		{
+			p = (unsigned char*)attr_end;
+			continue;
+		}
+		p += len;
+		/* SET { Extensions } */
+		if((ret = mbedtls_asn1_get_tag(&p, attr_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET)) != 0 ||
+			(ret = mbedtls_asn1_get_tag(&p, attr_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) != 0)
+		{
+			return ret;
+		}
+		exts_end = p + len;
+		while(p < exts_end)
+		{
+			const unsigned char* ext_end;
+			const unsigned char* oid;
+			size_t oid_len;
+			unsigned char* critical = NULL;
+
+			if((ret = mbedtls_asn1_get_tag(&p, exts_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) != 0)
+			{
+				return ret;
+			}
+			ext_end = p + len;
+			if((ret = mbedtls_asn1_get_tag(&p, ext_end, &len, MBEDTLS_ASN1_OID)) != 0)
+			{
+				return ret;
+			}
+			oid = p;
+			oid_len = len;
+			p += len;
+			if(ext_end - p >= 3 && p[0] == MBEDTLS_ASN1_BOOLEAN && p[1] == 1)
+			{
+				critical = p + 2;
+				p += 3;
+			}
+			if((ret = mbedtls_asn1_get_tag(&p, ext_end, &len, MBEDTLS_ASN1_OCTET_STRING)) != 0)
+			{
+				return ret;
+			}
+			if((ret = fn(ctx, oid, oid_len, critical, p, len)) != 0)
+			{
+				return ret;
+			}
+			p = (unsigned char*)ext_end;
+		}
+		p = (unsigned char*)attr_end;
+	}
+	return 0;
+}
+
+static int clear_critical(void* ctx, const unsigned char* oid, size_t oid_len, unsigned char* critical,
+	const unsigned char* val, size_t val_len)
+{
+	(void)ctx; (void)oid; (void)oid_len; (void)val; (void)val_len;
+	if(critical != NULL)
+	{
+		*critical = 0;
+	}
+	return 0;
+}
+
+static int accept_ext(void* ctx, const mbedtls_x509_csr* csr, const mbedtls_x509_buf* oid, int critical,
+	const unsigned char* p, const unsigned char* end)
+{
+	(void)ctx; (void)csr; (void)oid; (void)critical; (void)p; (void)end;
+	return 0;
+}
+
+/* Parse a copy with no critical flags, then put the request's own bytes back (they are the same length) */
+static int csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t len)
+{
+	unsigned char* copy;
+	unsigned char* p;
+	size_t seq_len;
+	int ret = mbedtls_x509_csr_parse_der_with_ext_cb(csr, der, len, accept_ext, NULL);
+
+	if(ret != MBEDTLS_ERR_X509_FEATURE_UNAVAILABLE)
+	{
+		return ret;
+	}
+	mbedtls_x509_csr_free(csr);
+	mbedtls_x509_csr_init(csr);
+	copy = xmalloc(len);
+	memcpy(copy, der, len);
+	p = copy;
+	if((ret = mbedtls_asn1_get_tag(&p, copy + len, &seq_len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE)) == 0 &&
+		(ret = req_ext_walk(p, (size_t)(copy + len - p), clear_critical, NULL)) == 0 &&
+		(ret = mbedtls_x509_csr_parse_der_with_ext_cb(csr, copy, len, accept_ext, NULL)) == 0 &&
+		csr->raw.len <= len)
+	{
+		memcpy(csr->raw.p, der, csr->raw.len);
+	}
+	free(copy);
+	return ret;
+}
+
+int clu_csr_parse_file(mbedtls_x509_csr* csr, const char* path)
+{
+	size_t len;
+	char* data = clu_read_file(path, &len);
+	int ret;
+
+	if(data == NULL)
+	{
+		return MBEDTLS_ERR_X509_FILE_IO_ERROR;
+	}
+	if(strstr(data, "-----BEGIN ") != NULL)
+	{
+		mbedtls_pem_context pem;
+		size_t used;
+
+		mbedtls_pem_init(&pem);
+		ret = mbedtls_pem_read_buffer(&pem, "-----BEGIN CERTIFICATE REQUEST-----", "-----END CERTIFICATE REQUEST-----",
+			(const unsigned char*)data, NULL, 0, &used);
+		if(ret == MBEDTLS_ERR_PEM_NO_HEADER_FOOTER_PRESENT)
+		{
+			ret = mbedtls_pem_read_buffer(&pem, "-----BEGIN NEW CERTIFICATE REQUEST-----",
+				"-----END NEW CERTIFICATE REQUEST-----", (const unsigned char*)data, NULL, 0, &used);
+		}
+		if(ret == 0)
+		{
+			const unsigned char* der = mbedtls_pem_get_buffer(&pem, &len);
+			ret = csr_parse_der(csr, der, len);
+		}
+		mbedtls_pem_free(&pem);
+	}
+	else
+	{
+		ret = csr_parse_der(csr, (const unsigned char*)data, len);
+	}
+	free(data);
+	return ret;
+}
+
+typedef struct copy_ctx {
+	ext_list* l;
+	int copy;
+} copy_ctx;
+
+/* As openssl's copy_extensions: copy adds those the list lacks; copyall replaces them, appending the request's */
+static int copy_one(void* ctx, const unsigned char* oid, size_t oid_len, unsigned char* critical,
+	const unsigned char* val, size_t val_len)
+{
+	copy_ctx* c = ctx;
+	long at = list_find(c->l, oid, oid_len);
+	ext_entry* e;
+
+	if(at >= 0 && c->copy != CLU_EXT_COPY_ALL)
+	{
+		return 0;
+	}
+	for(; at >= 0; at = list_find(c->l, oid, oid_len))
+	{
+		list_remove(c->l, at);
+	}
+	e = list_push(c->l);
+	e->kind = -1;
+	e->oid = oid;
+	e->oid_len = oid_len;
+	e->critical = (critical != NULL && *critical != 0);
+	e->der = val;
+	e->der_len = val_len;
+	return 0;
+}
+
+static int copy_request_extensions(ext_list* l, const mbedtls_x509_csr* csr, int copy)
+{
+	copy_ctx c = { l, copy };
+	int ret = req_ext_walk(csr->cri.p, csr->cri.len, copy_one, &c);
+
+	if(ret != 0)
+	{
+		clu_err(ret, "Reading the request's extensions");
+	}
+	return ret;
+}
+
+/* The extensions in openssl's order: the section's, then -addext's, the request's, and the defaults */
+static int ext_build(const ext_ctx* x, const clu_ext_source* src)
+{
+	ext_list l = { 0 };
 	const clu_conf* file;
 	const char* section;
 	const char* key;
 	const char* raw;
-	size_t pos;
+	size_t pos = 0;
+	long ski_at;
+	long aki_at;
 	int ret = 0;
 
-	x.crt = crt;
-	x.issuer_crt = src->issuer_crt;
-	x.self_signed = same_public_key(crt->MBEDTLS_PRIVATE(subject_key), crt->MBEDTLS_PRIVATE(issuer_key));
-
-	/* In the section's order */
 	file = ext_file(src, &section);
-	pos = 0;
 	while(file != NULL && clu_conf_next(file, section, &pos, &key, &raw))
 	{
 		int i = ext_index(key);
-		if(i >= 0 && !seen[i])
+		if(i >= 0 && list_find_kind(&l, i) < 0)
 		{
-			seen[i] = 1;
-			order[n] = i;
-			value[n] = raw;
-			from[n] = file;
-			n++;
+			list_push_conf(&l, i, raw, file);
 		}
 	}
-	/* When the config lists the AKI first, openssl swaps it with the SKI */
-	for(int k = 0; k < n; k++)
+	/* Each -addext replaces the section's value, moving it to the end */
+	pos = 0;
+	while(clu_conf_next(src->addext, NULL, &pos, &key, &raw))
 	{
-		ski_at = (order[k] == ski ? k : ski_at);
-		aki_at = (order[k] == aki ? k : aki_at);
+		int i = ext_index(key);
+		long at;
+		if(i < 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error in extension %s = %s: unknown extension name\n", key, raw);
+			ret = EXT_BAD_INPUT;
+			goto exit;
+		}
+		if((at = list_find_kind(&l, i)) >= 0)
+		{
+			list_remove(&l, at);
+		}
+		list_push_conf(&l, i, raw, src->addext);
 	}
+	/* When the config lists the AKI first, openssl swaps it with the SKI */
+	ski_at = list_find_kind(&l, EXT_SKI);
+	aki_at = list_find_kind(&l, EXT_AKI);
 	if(aki_at >= 0 && ski_at > aki_at)
 	{
-		const char* v = value[aki_at];
-		const clu_conf* f = from[aki_at];
-		order[aki_at] = ski;
-		value[aki_at] = value[ski_at];
-		from[aki_at] = from[ski_at];
-		order[ski_at] = aki;
-		value[ski_at] = v;
-		from[ski_at] = f;
+		ext_entry t = l.v[aki_at];
+		l.v[aki_at] = l.v[ski_at];
+		l.v[ski_at] = t;
 	}
-
+	if(x->crt != NULL && src->request != NULL && src->copy != CLU_EXT_COPY_NONE &&
+		(ret = copy_request_extensions(&l, src->request, src->copy)) != 0)
+	{
+		goto exit;
+	}
 	/* openssl's defaults for a v3 certificate: SKI, then AKI unless self-signed */
-	if(!seen[ski])
+	if(x->crt != NULL && !src->no_default_key_ids)
 	{
-		order[n] = ski;
-		value[n] = "hash";
-		from[n++] = NULL;
-	}
-	if(!seen[aki] && !x.self_signed)
-	{
-		order[n] = aki;
-		value[n] = "keyid, issuer";
-		from[n++] = NULL;
+		if(list_find_kind(&l, EXT_SKI) < 0)
+		{
+			list_push_conf(&l, EXT_SKI, "hash", NULL);
+		}
+		if(list_find_kind(&l, EXT_AKI) < 0 && !x->self_signed)
+		{
+			list_push_conf(&l, EXT_AKI, "keyid, issuer", NULL);
+		}
 	}
 
-	for(int k = 0; k < n && ret == 0; k++)
+	for(size_t k = 0; k < l.count && ret == 0; k++)
 	{
-		ret = ext_add(&x, order[k], value[k], from[k]);
+		const ext_entry* e = &l.v[k];
+		if(e->kind >= 0)
+		{
+			ret = ext_add(x, e->kind, e->value, e->from);
+		}
+		/* A copied empty AKI is dropped from a certificate, as openssl does */
+		else if(!(MBEDTLS_OID_CMP_RAW(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER, e->oid, e->oid_len) == 0 &&
+			e->der_len == 2 && e->der[0] == 0x30 && e->der[1] == 0))
+		{
+			ret = ext_set(x, (const char*)e->oid, e->oid_len, e->critical, e->der, e->der_len);
+		}
 	}
+
+exit:
+	free(l.v);
 	return ret;
+}
+
+int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* src)
+{
+	ext_ctx x = { 0 };
+
+	x.crt = crt;
+	x.subject_key = crt->MBEDTLS_PRIVATE(subject_key);
+	x.issuer_crt = src->issuer_crt;
+	x.self_signed = same_public_key(crt->MBEDTLS_PRIVATE(subject_key), crt->MBEDTLS_PRIVATE(issuer_key));
+	return ext_build(&x, src);
+}
+
+int clu_x509_add_csr_extensions(mbedtls_x509write_csr* csr, const clu_ext_source* src)
+{
+	ext_ctx x = { 0 };
+
+	x.csr = csr;
+	x.subject_key = csr->MBEDTLS_PRIVATE(key);
+	return ext_build(&x, src);
 }

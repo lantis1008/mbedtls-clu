@@ -447,23 +447,31 @@ static int conf_parse_line(clu_conf* conf, char** section, char* line, const cha
 clu_conf* clu_conf_load(const char* path)
 {
 	char* data;
-	char* p;
-	char* section;
 	clu_conf* conf;
-	unsigned long lineno = 0;
-	int ret = 0;
 
 	if((data = clu_read_file(path, NULL)) == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Can't open config file \"%s\": %s\n", path, strerror(errno));
 		return NULL;
 	}
+	conf = clu_conf_parse(data, path);
+	free(data);
+	return conf;
+}
+
+clu_conf* clu_conf_parse(const char* text, const char* name)
+{
+	const char* p;
+	char* section;
+	clu_conf* conf;
+	unsigned long lineno = 0;
+	int ret = 0;
 
 	conf = xmalloc(sizeof(*conf));
 	memset(conf, 0, sizeof(*conf));
 	section = xstrdup(CLU_CONF_DEFAULT_SECTION);
 
-	p = data;
+	p = text;
 	while(*p != '\0' && ret == 0)
 	{
 		sbuf logical = {0};
@@ -473,7 +481,7 @@ clu_conf* clu_conf_load(const char* path)
 		sb_puts(&logical, "");
 		do
 		{
-			char* nl = strchr(p, '\n');
+			const char* nl = strchr(p, '\n');
 			size_t len = (nl == NULL ? strlen(p) : (size_t)(nl - p));
 			size_t slashes = 0;
 
@@ -500,12 +508,11 @@ clu_conf* clu_conf_load(const char* path)
 		}
 		while(more && *p != '\0');
 
-		ret = conf_parse_line(conf, &section, logical.s, path, start);
+		ret = conf_parse_line(conf, &section, logical.s, name, start);
 		free(logical.s);
 	}
 
 	free(section);
-	free(data);
 	if(ret != 0)
 	{
 		clu_conf_free(conf);

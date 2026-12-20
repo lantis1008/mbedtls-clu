@@ -150,5 +150,13 @@ place to record the next one found.
   Gargoyle uses none of them. `easyrsa/03` covers the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.
+  Requests are fine: `ca` and `req -in` accept any critical extension.
+- **Only seven extension types can be configured**: basicConstraints, the
+  key identifiers, keyUsage, extendedKeyUsage, nsCertType and
+  subjectAltName. Other keys in an extensions section are ignored, and as an
+  `-addext` they are an error; OpenSSL knows many more. `ca copy_extensions`
+  copies any type.
+- **`ca` doesn't check the request's signature.** OpenSSL refuses a request
+  whose signature doesn't verify.
 - **`req -text` and `crl -text` still use their own layouts**, not
   OpenSSL's; tests assert their fields, not the text.

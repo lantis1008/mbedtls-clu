@@ -28,6 +28,8 @@ typedef struct clu_conf clu_conf;
 
 /* Load and parse a config file. Logs and returns NULL on error */
 clu_conf* clu_conf_load(const char* path);
+/* Parse config text; name is used in error messages. Logs and returns NULL on error */
+clu_conf* clu_conf_parse(const char* text, const char* name);
 void clu_conf_free(clu_conf* conf);
 
 /* Value of key in section (NULL means default), else in the default section */

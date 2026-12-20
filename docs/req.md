@@ -22,6 +22,8 @@ mbedtls-clu req [options]
 | `-x509v1` | | Output a v1-format certificate; implies `-x509` |
 | `-days` | `+int` | Certificate validity period (`-x509` only) |
 | `-set_serial` | `val` | Serial number for the certificate (`-x509` only); **base-10 only**, no `0x` hex form |
+| `-extensions`, `-reqexts` | `val` | The extensions section, instead of the config's `x509_extensions` (with `-x509`) or `req_extensions` (see [config-files.md](config-files.md)) |
+| `-addext` | `val` | One more extension, `key = value`; may be repeated. Replaces the section's value for that key |
 | `-subj` | `val` | Set/override the subject — mbedtls native `type=value,type=value` form, or OpenSSL `/type=value/type=value` slash form (auto-detected) |
 | `-key` | `val` | Existing private key file to sign with |
 | `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), or `ec:<paramfile>` (an `openssl ecparam` file, PEM or DER, named curve only) |

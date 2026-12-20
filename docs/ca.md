@@ -36,7 +36,8 @@ and **`-revoke`**.
 | `-gencrl` | | Generate a new CRL instead of signing; mutually exclusive with `-revoke` |
 | `-crldays` | `+int` | Days until the generated CRL's next update is due (`-crl_days` is still accepted) |
 | `-revoke` | `infile` | Revoke a certificate (given as a file); mutually exclusive with `-gencrl` |
-| `-extfile` | `infile` | Extra x509-extensions file, same tag format as an `x509_extensions` config section (see [config-files.md](config-files.md)) |
+| `-extfile` | `infile` | Extensions file, same tag format as an `x509_extensions` config section; replaces that section (see [config-files.md](config-files.md)) |
+| `-extensions` | `val` | The extensions section: in the `-extfile` file if given, else instead of the config's `x509_extensions` |
 | `-crl_reason` | `val` | With `-revoke`: the reason (`unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold`, `removeFromCRL`; any case). Stored in the database as openssl does and written to CRLs as a reason code |
 | `-notext` | | Accepted for compatibility; certificates are never written with text |
 | `-name`, `-section` | `val` | **Always a usage error** — CA section selection is config-file-only, not exposed on the CLI |

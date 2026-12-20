@@ -44,7 +44,8 @@ honored as a fallback — `MBEDTLS_CONF` wins if both are set. Command-line
 [req]
 distinguished_name = req_distinguished_name   # tag naming the DN section
 prompt             = yes                      # "no": the DN section's keys are the subject
-x509_extensions     = v3_ext                  # tag naming the extensions section (only under -x509)
+x509_extensions     = v3_ext                  # the certificate's extensions section (-x509)
+req_extensions      = v3_req                  # the request's extensions section
 default_md           = sha256                 # digest, if no -<digest> flag given on the CLI
 default_bits          = 2048                  # -newkey rsa with no size
 default_keyfile        = key.pem              # (parsed; see req.md for current effect)
@@ -93,7 +94,14 @@ CN = conf-test.example.com
 
 Values are written as UTF-8, as `openssl req -utf8` writes them.
 
-### Extensions section (named by `x509_extensions`, `req -x509` only)
+### Extensions sections (named by `x509_extensions` and `req_extensions`)
+
+`req -x509` reads `x509_extensions`; a request reads `req_extensions`.
+`-extensions` (or its alias `-reqexts`) names another section instead.
+`-addext 'key = value'`, which may be repeated, adds one more: it replaces
+the section's value for that key, moving it to the end. A repeated `-addext`
+key is an error, as is a key we don't support. A section that is named but
+missing is an error, as in OpenSSL.
 
 ```ini
 [v3_ext]
@@ -112,15 +120,17 @@ Extensions are written as OpenSSL 3.5 writes them (`req/29`, `ca/26`): in the
 section's order, except that a `subjectKeyIdentifier` listed after
 `authorityKeyIdentifier` swaps places with it. A v3 certificate also gets
 `subjectKeyIdentifier = hash` if the section doesn't name one, and, unless
-self-signed, `authorityKeyIdentifier = keyid, issuer`. Keys other than the
-ones below are ignored.
+self-signed, `authorityKeyIdentifier = keyid, issuer` (not with `-x509v1`,
+which writes a v3 certificate only when there are extensions). A request
+gets no defaults. Keys other than the ones below are ignored in a section.
 
 - Each value is a comma-separated list. A leading `critical` marks the
   extension critical; otherwise it isn't.
 - `basicConstraints`: `CA:TRUE|FALSE` (also `yes`/`no`), `pathlen:N`.
 - `subjectKeyIdentifier`: `hash` or `none`.
 - `authorityKeyIdentifier`: `keyid`, `issuer` (with optional `:always`) or
-  `none`. `keyid` is the issuing CA certificate's own subjectKeyIdentifier
+  `none`. A request can't have one: `none` writes it empty, as OpenSSL
+  does, and any other value is an error. `keyid` is the issuing CA certificate's own subjectKeyIdentifier
   (in `req -x509`, a hash of the key); `keyid:always` fails if the CA
   certificate has none. `issuer` writes the CA certificate's issuer name and
   serial when there is no key id, `issuer:always` whenever. In a
@@ -168,6 +178,7 @@ preserve        = no                # not read
 unique_subject  = yes               # not read
 policy          = policy_any        # not read (see note below)
 x509_extensions = usr_cert          # tag naming the extensions section applied to signed certs
+copy_extensions = copy              # none (default), copy or copyall: the request's extensions
 crl_extensions  = crl_ext           # not read; CRLs always carry authorityKeyIdentifier
 ```
 
@@ -188,9 +199,19 @@ command line can supply an additional standalone extensions file
 (`ca -extfile ext.cnf`). As in OpenSSL, its extensions are read from the
 section named by an `extensions` key at the top of the file, or else from
 the keys before any `[section]` header. As in OpenSSL, they replace the
-config's `x509_extensions` section.
+config's `x509_extensions` section. `-extensions <section>` names the
+section instead: in the `-extfile` file if one is given, else in the config.
 EasyRSA's `sign-req` passes the certificate type's extensions plus a
 `subjectAltName` this way.
+
+`copy_extensions` copies the request's extensions into the certificate, as
+OpenSSL does (`ca/27`). `copy` adds those the section didn't set. `copyall` also
+replaces the section's own: each is removed and the request's is appended.
+Either way, the default subjectKeyIdentifier and authorityKeyIdentifier come
+last and aren't added if the request supplied one. Copied extensions are
+written exactly as the request has them, any type. A request with a critical
+extension that mbedtls can't parse in a request (such as basicConstraints) is
+accepted.
 
 ## Full worked examples
 

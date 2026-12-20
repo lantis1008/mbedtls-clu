@@ -65,6 +65,9 @@
     "    -set_serial val		Serial number to use\n"																					\
     "\n"																																\
     "    -subj val				Set or modify subject of request or cert\n"																\
+    "    -extensions val		Cert or request extension section (override value in config file)\n"									\
+    "    -reqexts val			An alias for -extensions\n"																			\
+    "    -addext val			Additional cert or request extension key=value pair (may be given more than once)\n"					\
 	"\n\n Key and signing options:\n"																									\
     "    -key val				Key for signing\n"																						\
     "    -passin val			Private key pass phrase source (pass:, file: or env:)\n"															\
@@ -233,7 +236,7 @@ static int req_show(const char* infile, int text, int noout, const char* outfile
 	int ret;
 
 	mbedtls_x509_csr_init(&csr);
-	if((ret = mbedtls_x509_csr_parse_file(&csr, infile)) != 0)
+	if((ret = clu_csr_parse_file(&csr, infile)) != 0)
 	{
 		clu_err(ret, "Loading the certificate request");
 		goto exit;
@@ -444,6 +447,42 @@ fail:
 }
 
 /* The digest named on the command line or in the config, else SHA256 */
+/* -addext key=value, repeatable: kept as config lines; a repeated key is refused, as openssl */
+static int req_opt_addext(void* ctx, const char* name, const char* value)
+{
+	char** text = ctx;
+	const char* eq = strchr(value, '=');
+	char* key;
+	char* line;
+	char* old;
+	(void)name;
+
+	if(eq == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Parse error on -addext: missing '='\n");
+		return -1;
+	}
+	key = xmalloc((size_t)(eq - value) + 1);
+	memcpy(key, value, (size_t)(eq - value));
+	key[eq - value] = '\0';
+	clu_trim(key);
+	for(line = *text; line != NULL && *line != '\0'; line = strchr(line, '\n') + 1)
+	{
+		size_t len = strcspn(line, "=");
+		if(len == strlen(key) && strncmp(line, key, len) == 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Duplicate extension name: %s\n", key);
+			free(key);
+			return -1;
+		}
+	}
+	old = *text;
+	*text = clu_strcat(5, (old != NULL ? old : ""), key, "=", eq + 1, "\n");
+	free(old);
+	free(key);
+	return 0;
+}
+
 static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
 {
 	char* upper;
@@ -625,7 +664,12 @@ int req_main(int argc, char** argv, int argi)
 	clu_conf* conf = NULL;
 	const char* conffile;
 	const char* dn_section;
-	clu_ext_source ext_src = { NULL, NULL, NULL, NULL, NULL };
+	clu_ext_source ext_src;
+	const char* extensions_in = NULL;
+	char* addext_text = NULL;
+	clu_conf* addext_conf = NULL;
+
+	memset(&ext_src, 0, sizeof(ext_src));
 
 	mbedtls_x509write_csr_init(&req);
 	mbedtls_x509write_crt_init(&crt);
@@ -651,6 +695,9 @@ int req_main(int argc, char** argv, int argi)
 		{ "-set_serial", CLU_OPT_STR,    &serialin,       0, NULL },
 		{ "-config",     CLU_OPT_STR,    &conffilein,     0, NULL },
 		{ "-subj",       CLU_OPT_STR,    &subj_in,        0, NULL },
+		{ "-extensions", CLU_OPT_STR,    &extensions_in,  0, NULL },
+		{ "-reqexts",    CLU_OPT_STR,    &extensions_in,  0, NULL },
+		{ "-addext",     CLU_OPT_FN_ARG, &addext_text,    0, req_opt_addext },
 		{ "-key",        CLU_OPT_STR,    &key_filein,     0, NULL },
 		{ "-newkey",     CLU_OPT_STR,    &newkey_optsin,  0, NULL },
 		{ "-keyout",     CLU_OPT_STR,    &newkey_outfile, 0, NULL },
@@ -739,8 +786,22 @@ int req_main(int argc, char** argv, int argi)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING,"[ req ] not found in config file\n");
 	}
+	/* The section for a certificate (x509_extensions) or a request (req_extensions), as openssl */
 	ext_src.conf = conf;
-	ext_src.section = clu_conf_get_section(conf, "req", "x509_extensions");
+	ext_src.section = (extensions_in != NULL ? extensions_in :
+		clu_conf_get(conf, "req", (reqtype == REQ_TYPE_CRT ? "x509_extensions" : "req_extensions")));
+	if(ext_src.section != NULL && !clu_conf_has_section(conf, ext_src.section))
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error checking %s extension section %s\n",
+			(reqtype == REQ_TYPE_CRT ? "x509" : "request"), ext_src.section);
+		goto exit;
+	}
+	if(addext_text != NULL && (addext_conf = clu_conf_parse(addext_text, "-addext")) == NULL)
+	{
+		goto exit;
+	}
+	ext_src.addext = addext_conf;
+	ext_src.no_default_key_ids = x509v1;
 	// Looked up even with -subj, so a missing section is warned about as in openssl
 	dn_section = clu_conf_get_section(conf, "req", "distinguished_name");
 	if(subject_name == NULL && req_subject_from_conf(conf, dn_section, &subject_name) != 0)
@@ -814,6 +875,10 @@ int req_main(int argc, char** argv, int argi)
 			clu_err(ret, "Setting the subject");
 			goto exit;
 		}
+		if(clu_x509_add_csr_extensions(&req, &ext_src) != 0)
+		{
+			goto exit;
+		}
 		if((ret = clu_encode_der(csr_der, &req, &rng, &der_buf, &der, &der_len)) != 0)
 		{
 			clu_err(ret, "Encoding the request");
@@ -867,6 +932,8 @@ exit:
 	clu_passphrase_free(key_passin);
 	free(subject_name);
 	clu_conf_free(conf);
+	clu_conf_free(addext_conf);
+	free(addext_text);
 
 	return exit_code;
 }

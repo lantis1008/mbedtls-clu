@@ -62,6 +62,7 @@
     "    -enddate val			Cert notAfter, YYMMDDHHMMSSZ\n"												\
     "    -days +int				Number of days the cert is valid for\n"										\
     "    -extfile infile			Config file with the extensions to add\n"							\
+    "    -extensions val			Extension section (override value in config file)\n"					\
     "    -notext				Accepted; the cert is never written with text\n"										\
 	"\n\n Signing options:\n"																				\
     "    -md val				Digest to use, such as sha256\n"											\
@@ -150,6 +151,7 @@ int ca_main(int argc, char** argv, int argi)
 	const char* crl_reason_in = NULL;
 	const char* crl_reason = NULL;
 	const char* extfile_in = NULL;
+	const char* extensions_in = NULL;
 	
 	int version = DFL_VERSION;
 	int days = 0;
@@ -222,6 +224,7 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-crldays",    CLU_OPT_STR,    &crldays_in,       0, NULL },
 		{ "-crl_days",   CLU_OPT_STR,    &crldays_in,       0, NULL },
 		{ "-extfile",    CLU_OPT_STR,    &extfile_in,       0, NULL },
+		{ "-extensions", CLU_OPT_STR,    &extensions_in,    0, NULL },
 		{ NULL }
 	};
 	clu_opts parser = { "ca", opts, NULL, NULL, &certreq, 1, 0 };
@@ -305,15 +308,38 @@ int ca_main(int argc, char** argv, int argi)
 		conf_serial = clu_conf_get(conf, ca_section, "serial");
 		conf_default_days = clu_conf_get(conf, ca_section, "default_days");
 		conf_default_crl_days = clu_conf_get(conf, ca_section, "default_crl_days");
-		ext_section = clu_conf_get_section(conf, ca_section, "x509_extensions");
+		ext_section = clu_conf_get(conf, ca_section, "x509_extensions");
 	}
-	/* As openssl: -extfile uses the section named by "extensions", else its default section */
-	extfile_section = clu_conf_get_in(extconf, NULL, "extensions");
+	/* As openssl: -extensions names the section, in -extfile if given; else -extfile's "extensions" key, or its default section */
+	memset(&ext_src, 0, sizeof(ext_src));
+	if(extconf != NULL)
+	{
+		extfile_section = (extensions_in != NULL ? extensions_in : clu_conf_get_in(extconf, NULL, "extensions"));
+		if(csr_infile != NULL && extfile_section != NULL && !clu_conf_has_section(extconf, extfile_section))
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error checking certificate extensions from extfile section %s\n", extfile_section);
+			goto exit;
+		}
+	}
+	else
+	{
+		ext_section = (extensions_in != NULL ? extensions_in : ext_section);
+		if(csr_infile != NULL && ext_section != NULL && !clu_conf_has_section(conf, ext_section))
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error checking certificate extension config section %s\n", ext_section);
+			goto exit;
+		}
+	}
+	if(clu_ext_copy_parse(clu_conf_get(conf, ca_section, "copy_extensions"), &ext_src.copy) != 0)
+	{
+		goto exit;
+	}
 	ext_src.conf = conf;
 	ext_src.section = ext_section;
 	ext_src.override = extconf;
 	ext_src.override_section = extfile_section;
 	ext_src.issuer_crt = &issuer_crt;
+	ext_src.request = &csr;
 
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_ca %s\n", ca_section);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", ext_section);
@@ -659,7 +685,7 @@ int ca_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Loading the certificate request ...");
 		fflush(stdout);
 
-		if ((ret = mbedtls_x509_csr_parse_file(&csr, csr_infile)) != 0) {
+		if ((ret = clu_csr_parse_file(&csr, csr_infile)) != 0) {
 			mbedtls_strerror(ret, buf, 1024);
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  !  mbedtls_x509_csr_parse_file "
 						   "returned -0x%04x - %s\n\n", (unsigned int) -ret, buf);

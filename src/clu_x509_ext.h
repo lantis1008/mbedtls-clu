@@ -20,26 +20,50 @@
 #define MBEDTLSCLU_X509_EXT
 
 #include "mbedtls/x509_crt.h"
+#include "mbedtls/x509_csr.h"
 #include "clu_conf.h"
 
-/* Where extension values come from: override (e.g. -extfile) first, then section of conf */
+/* copy_extensions: none, copy (those the certificate lacks) or copyall (replacing its own) */
+#define CLU_EXT_COPY_NONE	0
+#define CLU_EXT_COPY_ADD	1
+#define CLU_EXT_COPY_ALL	2
+
+/* Where extensions come from; zero the fields not used */
 typedef struct clu_ext_source {
 	const clu_conf* conf;
 	const char* section;
-	const clu_conf* override;
+	const clu_conf* override;			/* e.g. -extfile: replaces section of conf */
 	const char* override_section;
 	const mbedtls_x509_crt* issuer_crt;	/* the issuing CA's certificate, or NULL when self-signed */
+	const clu_conf* addext;				/* req -addext, its default section: after the section */
+	const mbedtls_x509_csr* request;	/* ca: the request to copy extensions from */
+	int copy;							/* CLU_EXT_COPY_* */
+	int no_default_key_ids;				/* req -x509v1: no default SKI/AKI */
 } clu_ext_source;
 
-/* Non-zero if any supported extension is configured */
+/*
+ * Load a request, PEM or DER, accepting critical extensions that mbedtls can't
+ * parse in a request (such as basicConstraints), as openssl does. Returns an
+ * mbedtls error code
+ */
+int clu_csr_parse_file(mbedtls_x509_csr* csr, const char* path);
+
+/* copy_extensions value to CLU_EXT_COPY_* (NULL is none). Logs and returns -1 if invalid */
+int clu_ext_copy_parse(const char* value, int* copy);
+
+/* Non-zero if any supported extension is configured, or given with -addext */
 int clu_x509_has_extensions(const clu_ext_source* src);
 
 /*
- * Add the configured extensions to crt, in the section's order, then openssl's
- * default subjectKeyIdentifier and (unless self-signed) authorityKeyIdentifier
- * if the section doesn't name them. The keys, issuer name and serial must
- * already be set. Logs and returns an mbedtls error code on failure.
+ * Add the configured extensions to crt, in the section's order, then -addext's,
+ * the request's (copy), and openssl's default subjectKeyIdentifier and (unless
+ * self-signed) authorityKeyIdentifier if none of those name them. The keys,
+ * issuer name and serial must already be set. Logs and returns an mbedtls
+ * error code on failure.
  */
 int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* src);
+
+/* A request's extensions: the section's, then -addext's; no defaults. The key must be set */
+int clu_x509_add_csr_extensions(mbedtls_x509write_csr* csr, const clu_ext_source* src);
 
 #endif
