@@ -16,8 +16,12 @@ printf '%s\n' \
     'default_days    = 30' \
     'default_crl_days = 30' \
     'default_md      = sha256' \
+    'policy          = pol' \
     'x509_extensions = cert_ext' \
     'crl_extensions  = crl_ext' \
+    '' \
+    '[ pol ]' \
+    'commonName = supplied' \
     '' \
     '[ cert_ext ]' \
     'basicConstraints = CA:FALSE' \

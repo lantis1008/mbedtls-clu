@@ -176,21 +176,24 @@ default_crl_days = 30               # CRL validity, if -crldays/-crlhours/-crlse
 default_crl_hours = 0               # added to default_crl_days; one of the two must be set for -gencrl
 crlnumber       = ./crlnumber       # optional: the next CRL Number (hex), written to each CRL
 default_md      = sha256            # digest, if -md not given
-preserve        = no                # not read
+preserve        = no                # ignored, as by OpenSSL 3.5 (use -preserveDN)
+email_in_dn     = yes               # no: drop emailAddress from the subject (-noemailDN)
 unique_subject  = yes               # used when index.txt.attr doesn't set it; default yes
-policy          = policy_any        # not read (see note below)
+policy          = policy_any        # required to sign: the subject's rules (see below); -policy overrides
 x509_extensions = usr_cert          # tag naming the extensions section applied to signed certs
 copy_extensions = copy              # none (default), copy or copyall: the request's extensions
 crl_extensions  = crl_ext           # the CRL's extensions section (-crlexts overrides)
 ```
 
-> **`policy` is not enforced.** mbedtls-clu does not read the policy
-> section, so the CSR's subject is never checked against its
-> `match`/`supplied`/`optional` rules. In practice, `ca` copies the CSR's
-> subject through unchanged regardless of what `policy` says. `-name`,
-> `-section`, and `-policy` as *command-line* flags are unconditionally
-> rejected (`goto usage`) — config is the only way to point at a `[ca]`
-> section, and even then the policy section's content is inert.
+The policy section lists name fields (short or long names) as `optional`,
+`supplied` (must be in the request) or `match` (must equal the CA
+certificate's, string type included). As in OpenSSL, the certificate's
+subject is built in the section's order, each field its own RDN, and
+fields the policy doesn't list are dropped; `-preserveDN` keeps the
+request's subject as it is instead, after the same checks. `email_in_dn =
+no` (or `-noemailDN`) then drops emailAddress. The config's `preserve` is
+ignored, as by OpenSSL 3.5. The request's signature must verify. `-name` and `-section` are rejected:
+`default_ca` always picks the section.
 
 ### Extensions sections (`x509_extensions` / `crl_extensions`)
 

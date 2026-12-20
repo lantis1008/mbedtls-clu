@@ -1085,6 +1085,25 @@ int clu_csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t le
 	return ret;
 }
 
+int clu_csr_verify(const mbedtls_x509_csr* csr)
+{
+	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
+	const mbedtls_md_info_t* md = mbedtls_md_info_from_type(csr->MBEDTLS_PRIVATE(sig_md));
+	int ret;
+
+	if(md == NULL)
+	{
+		return MBEDTLS_ERR_X509_UNKNOWN_SIG_ALG;
+	}
+	if((ret = mbedtls_md(md, csr->cri.p, csr->cri.len, hash)) != 0)
+	{
+		return ret;
+	}
+	return mbedtls_pk_verify_ext(csr->MBEDTLS_PRIVATE(sig_pk), csr->MBEDTLS_PRIVATE(sig_opts),
+		(mbedtls_pk_context*)&csr->pk, csr->MBEDTLS_PRIVATE(sig_md), hash, mbedtls_md_get_size(md),
+		csr->MBEDTLS_PRIVATE(sig).p, csr->MBEDTLS_PRIVATE(sig).len);
+}
+
 int clu_csr_parse_file(mbedtls_x509_csr* csr, const char* path)
 {
 	size_t len;

@@ -2,8 +2,8 @@
 case_workdir_init
 ca_db_init
 
-# The certificate's subject is the CSR's, and its issuer is the CA's,
-# exactly: order, repeated attributes, string types and long names
+# With -preserveDN the certificate's subject is the CSR's, and its issuer is
+# the CA's, exactly: order, repeated attributes, string types and long names
 key="$FIXTURES/keys/rsa2048.key.pem"
 names() { openssl_out "$1" -in "$2" -noout "$3" -nameopt RFC2253,show_type; }
 
@@ -12,7 +12,7 @@ sign_as() {
     name="$1"; subj="$2"; shift 2
     OPENSSL_CONF=/dev/null run_openssl req -new -key "$key" -subj "$subj" "$@" -out "$name.csr"
     assert_exit_zero "$LAST_EXIT" "openssl req should make the $name CSR"
-    run_clu ca -config ca.cnf -in "$name.csr" -out "$name.pem"
+    run_clu ca -config ca.cnf -preserveDN -in "$name.csr" -out "$name.pem"
     assert_exit_zero "$LAST_EXIT" "ca should sign the $name CSR"
     assert_eq "$(names x509 "$name.pem" -subject)" "$(names req "$name.csr" -subject)" "[$name] the subject should match the CSR's"
     assert_eq "$(names x509 "$name.pem" -issuer | sed 's/^issuer=//')" \
@@ -33,7 +33,7 @@ assert_eq "$(names crl crl.pem -issuer | sed 's/^issuer=//')" \
 
 # mbedtls can't write a multi-valued RDN: its values become separate RDNs
 OPENSSL_CONF=/dev/null run_openssl req -new -key "$key" -subj "/C=GB/CN=multi+serialNumber=42" -out multi.csr
-run_clu ca -config ca.cnf -in multi.csr -out multi.pem
+run_clu ca -config ca.cnf -preserveDN -in multi.csr -out multi.pem
 assert_exit_zero "$LAST_EXIT" "ca should sign a multi-valued RDN CSR"
 assert_contains "$LAST_STDERR" "Multi-valued RDN" "splitting the RDN should be warned about"
 names x509 multi.pem -subject > multi.txt

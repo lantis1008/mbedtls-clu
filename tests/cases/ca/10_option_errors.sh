@@ -19,7 +19,7 @@ check() {
 }
 check "Unknown option: -bogus"           $sign -bogus -in "$csr" -out out.pem -days 30
 check "Invalid format"                   $sign -inform XML -in "$csr" -out out.pem -days 30
-check "-policy is not supported"         $sign -policy p -in "$csr" -out out.pem -days 30
+check "unable to find 'section' for p"   $sign -policy p -in "$csr" -out out.pem -days 30
 check "-name is not supported"           $sign -name n -in "$csr" -out out.pem -days 30
 check "Unknown CRL reason bogus"         $sign -crl_reason bogus -revoke x.pem
 check "-in or as an argument, not both"  $sign -in "$csr" -out out.pem -days 30 "$csr"

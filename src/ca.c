@@ -65,6 +65,9 @@
     "    -days +int				Number of days the cert is valid for\n"										\
     "    -extfile infile			Config file with the extensions to add\n"							\
     "    -extensions val			Extension section (override value in config file)\n"					\
+    "    -policy val			The policy section (override value in config file)\n"					\
+    "    -preserveDN			Keep the request's subject as it is\n"									\
+    "    -noemailDN			Leave emailAddress out of the subject\n"								\
     "    -notext				Don't write the cert's text ahead of it\n"										\
     "    -outdir dir			Where to keep a copy of the cert (default: new_certs_dir)\n"				\
 	"\n\n Signing options:\n"																				\
@@ -118,6 +121,157 @@ static int opt_unsupported(void* ctx, const char* name, const char* value)
 	(void)ctx;
 	(void)value;
 	mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "ca: %s is not supported; set it in the config file\n", name);
+	return -1;
+}
+
+static void name_list_free(mbedtls_x509_name* n)
+{
+	while(n != NULL)
+	{
+		mbedtls_x509_name* next = n->next;
+		free(n);
+		n = next;
+	}
+}
+
+/* Append a shallow copy of one name entry */
+static void name_push(mbedtls_x509_name*** tail, const mbedtls_x509_name* from, int keep_merged)
+{
+	mbedtls_x509_name* n = xmalloc(sizeof(*n));
+
+	memset(n, 0, sizeof(*n));
+	n->oid = from->oid;
+	n->val = from->val;
+	n->MBEDTLS_PRIVATE(next_merged) = keep_merged ? from->MBEDTLS_PRIVATE(next_merged) : 0;
+	**tail = n;
+	*tail = &n->next;
+}
+
+static int name_is(const mbedtls_x509_name* n, const unsigned char* oid, size_t len)
+{
+	return n->oid.p != NULL && n->oid.len == len && memcmp(n->oid.p, oid, len) == 0;
+}
+
+/*
+ * As openssl's do_body: the subject built from the request by the policy section, in its order,
+ * each entry its own RDN and unlisted fields dropped; or with preserve the request's own. A "match"
+ * field takes the CA's entry. emailAddress is then dropped unless email_dn. The entries point into
+ * req and ca. Logs and returns -1 on error
+ */
+static int ca_policy_subject(const clu_conf* conf, const char* policy, const mbedtls_x509_name* req,
+	const mbedtls_x509_name* ca, int preserve, int email_dn, mbedtls_x509_name** out)
+{
+	mbedtls_x509_name* head = NULL;
+	mbedtls_x509_name** tail = &head;
+	size_t pos = 0;
+	const char* key;
+	const char* rule;
+
+	while(clu_conf_next(conf, policy, &pos, &key, &rule))
+	{
+		const unsigned char* oid;
+		size_t oid_len;
+		int tag;
+		int found = 0;
+		int match = (strcmp(rule, "match") == 0);
+
+		if(clu_name_attr_find(key, &oid, &oid_len, &tag) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s:unknown object type in 'policy' configuration\n", key);
+			goto fail;
+		}
+		if(!match && strcmp(rule, "optional") != 0 && strcmp(rule, "supplied") != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s:invalid type in 'policy' configuration\n", rule);
+			goto fail;
+		}
+		for(const mbedtls_x509_name* r = req; r != NULL; r = r->next)
+		{
+			const mbedtls_x509_name* c;
+			const mbedtls_x509_name* last = NULL;
+
+			if(!name_is(r, oid, oid_len))
+			{
+				continue;
+			}
+			found = 1;
+			if(!match)
+			{
+				name_push(&tail, r, 0);
+				continue;
+			}
+			for(c = ca; c != NULL; c = c->next)
+			{
+				if(name_is(c, oid, oid_len))
+				{
+					last = c;
+					if(c->val.tag == r->val.tag && c->val.len == r->val.len &&
+						memcmp(c->val.p, r->val.p, r->val.len) == 0)
+					{
+						break;
+					}
+				}
+			}
+			if(last == NULL)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "The %s field does not exist in the CA certificate,\n"
+					"the 'policy' is misconfigured\n", key);
+				goto fail;
+			}
+			if(c == NULL)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "The %s field is different between\n"
+					"CA certificate (%.*s) and the request (%.*s)\n", key, (int)last->val.len, last->val.p,
+					(int)r->val.len, r->val.p);
+				goto fail;
+			}
+			name_push(&tail, c, 0);
+		}
+		if(!found && match)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "The mandatory %s field was missing\n", key);
+			goto fail;
+		}
+		if(!found && strcmp(rule, "supplied") == 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "The %s field needed to be supplied and was missing\n", key);
+			goto fail;
+		}
+	}
+	if(preserve)
+	{
+		name_list_free(head);
+		head = NULL;
+		tail = &head;
+		for(const mbedtls_x509_name* r = req; r != NULL; r = r->next)
+		{
+			if(r->oid.p != NULL)
+			{
+				name_push(&tail, r, 1);
+			}
+		}
+	}
+	if(!email_dn)
+	{
+		for(mbedtls_x509_name** n = &head; *n != NULL; )
+		{
+			if(name_is(*n, (const unsigned char*)MBEDTLS_OID_PKCS9_EMAIL, MBEDTLS_OID_SIZE(MBEDTLS_OID_PKCS9_EMAIL)))
+			{
+				mbedtls_x509_name* gone = *n;
+				*n = gone->next;
+				free(gone);
+			}
+			else
+			{
+				n = &(*n)->next;
+			}
+		}
+	}
+	*out = head;
+	return 0;
+
+fail:
+	name_list_free(head);
 	return -1;
 }
 
@@ -213,6 +367,9 @@ int ca_main(int argc, char** argv, int argi)
 	const char* conf_new_certs_dir = NULL;
 	const char* new_certs_dir = NULL;
 	const char* conf_unique_subject = NULL;
+	const char* conf_policy = NULL;
+	const char* conf_email_in_dn = NULL;
+	mbedtls_x509_name* subject = NULL;
 	
 	ca_db db;
 	char* db_dn = NULL;
@@ -249,6 +406,9 @@ int ca_main(int argc, char** argv, int argi)
 	int ignored = 0;
 	int notext = 0;
 	int updatedb = 0;
+	const char* policy_in = NULL;
+	int preserve = 0;
+	int noemail = 0;
 	const char* outdir_in = NULL;
 	const char* certreq = NULL;
 	const clu_opt opts[] = {
@@ -263,7 +423,9 @@ int ca_main(int argc, char** argv, int argi)
 		{ "-config",     CLU_OPT_STR,    &conffilein,       0, NULL },
 		{ "-name",       CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
 		{ "-section",    CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
-		{ "-policy",     CLU_OPT_FN_ARG, NULL,              0, opt_unsupported },
+		{ "-policy",     CLU_OPT_STR,    &policy_in,        0, NULL },
+		{ "-preserveDN", CLU_OPT_FLAG,   &preserve,         1, NULL },
+		{ "-noemailDN",  CLU_OPT_FLAG,   &noemail,          1, NULL },
 		{ "-crl_reason", CLU_OPT_STR,    &crl_reason_in,    0, NULL },
 		{ "-startdate",  CLU_OPT_STR,    &startdate_in,     0, NULL },
 		{ "-enddate",    CLU_OPT_STR,    &enddate_in,       0, NULL },
@@ -362,6 +524,8 @@ int ca_main(int argc, char** argv, int argi)
 		conf_default_md = clu_conf_get(conf, ca_section, "default_md");
 		conf_new_certs_dir = clu_conf_get(conf, ca_section, "new_certs_dir");
 		conf_unique_subject = clu_conf_get(conf, ca_section, "unique_subject");
+		conf_policy = clu_conf_get(conf, ca_section, "policy");
+		conf_email_in_dn = clu_conf_get(conf, ca_section, "email_in_dn");
 		conf_database = clu_conf_get(conf, ca_section, "database");
 		conf_serial = clu_conf_get(conf, ca_section, "serial");
 		conf_default_days = clu_conf_get(conf, ca_section, "default_days");
@@ -757,6 +921,17 @@ int ca_main(int argc, char** argv, int argi)
 	{
 		// Signing a certificate
 		struct stat st;
+		const char* policy = (policy_in != NULL ? policy_in : conf_policy);
+		if(policy == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "variable lookup failed for %s::policy\n", ca_section ? ca_section : "ca");
+			goto exit;
+		}
+		if(!clu_conf_has_section(conf, policy))
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "unable to find 'section' for %s\n", policy);
+			goto exit;
+		}
 		new_certs_dir = (outdir_in != NULL ? outdir_in : conf_new_certs_dir);
 		if(new_certs_dir == NULL)
 		{
@@ -827,7 +1002,18 @@ int ca_main(int argc, char** argv, int argi)
 			goto exit;
 		}
 
-		db_dn = clu_name_oneline(&csr.subject);
+		if ((ret = clu_csr_verify(&csr)) != 0) {
+			/* openssl exits 0 here, having issued nothing */
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Signature did not match the certificate request\n");
+			goto exit;
+		}
+
+		if ((ret = ca_policy_subject(conf, (policy_in != NULL ? policy_in : conf_policy), &csr.subject,
+			&issuer_crt.subject, preserve,
+			!noemail && !(conf_email_in_dn != NULL && strcmp(conf_email_in_dn, "no") == 0), &subject)) != 0) {
+			goto exit;
+		}
+		db_dn = clu_name_oneline(subject);
 
 		subject_key = &csr.pk;
 		mbedtls_x509write_crt_set_subject_key(&crt, subject_key);
@@ -864,7 +1050,7 @@ int ca_main(int argc, char** argv, int argi)
 		/*
 		 * 1.0. Copy the names as parsed
 		 */
-		if ((ret = clu_x509write_crt_copy_subject(&crt, &csr.subject)) != 0 ||
+		if ((ret = clu_x509write_crt_copy_subject(&crt, subject)) != 0 ||
 			(ret = clu_x509write_crt_copy_issuer(&crt, &issuer_crt.subject)) != 0) {
 			clu_err(ret, "Copying the certificate names");
 			goto exit;
@@ -1055,6 +1241,7 @@ exit:
     mbedtls_x509_crt_free(&revoke_crt);
     mbedtls_x509_crt_free(&issued);
     free(new_path);
+    name_list_free(subject);
     mbedtls_x509write_crt_free(&crt);
     mbedtls_pk_free(&loaded_subject_key);
     mbedtls_pk_free(&loaded_issuer_key);

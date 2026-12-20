@@ -21,7 +21,7 @@ dn_of() {
     run_openssl ca -batch -preserveDN -config ca.cnf -in ../req.csr -out cert.pem
     assert_exit_zero "$LAST_EXIT" "openssl ca should sign $subj"
     cd ../clu
-    run_clu ca -config ca.cnf -in ../req.csr -out cert.pem
+    run_clu ca -config ca.cnf -preserveDN -in ../req.csr -out cert.pem
     assert_exit_zero "$LAST_EXIT" "ca should sign $subj"
     cd ..
     assert_eq "$(tail -1 clu/index.txt | cut -f6)" "$(tail -1 ossl/index.txt | cut -f6)" "the database DN should match openssl's for $subj"

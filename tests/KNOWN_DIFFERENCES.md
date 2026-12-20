@@ -146,8 +146,10 @@ place to record the next one found.
   subjectAltName. Other keys in an extensions section are ignored, and as an
   `-addext` they are an error; OpenSSL knows many more. `ca copy_extensions`
   copies any type.
-- **`ca` doesn't check the request's signature.** OpenSSL refuses a request
-  whose signature doesn't verify.
+- **`ca` exits 1 for a request whose signature doesn't verify.** OpenSSL
+  prints the same message and issues nothing, but exits 0 (`ca/30`).
+- **A `ca` policy names only the attributes `-nameopt` knows** (see below);
+  OpenSSL accepts any it has a name for, or a dotted OID.
 - **`crl -text` still uses its own layout**, not OpenSSL's; tests assert
   its fields, not the text.
 - **`req -inform` isn't enforced**: PEM and DER are both read, as with `x509`.

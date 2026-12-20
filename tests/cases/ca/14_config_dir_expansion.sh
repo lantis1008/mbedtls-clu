@@ -16,7 +16,10 @@ printf '%s\n' \
     'certificate   = $dir/ca.cert.pem' \
     'private_key   = $dir/ca.key.pem' \
     'default_days  = 30' \
-    'default_md    = sha256' > dir.cnf
+    'default_md    = sha256' \
+    'policy        = pol' \
+    '[ pol ]' \
+    'commonName    = supplied' > dir.cnf
 
 run_clu ca -config dir.cnf -in "$FIXTURES/csr/rsa2048.csr.pem" -out signed.pem
 assert_exit_zero "$LAST_EXIT" "ca with \$dir paths should exit 0"

@@ -45,7 +45,9 @@ and **`-revoke`**.
 | `-outdir` | `dir` | Where the copy of each certificate goes, instead of `new_certs_dir` |
 | `-updatedb` | | Mark expired database entries `E` (printing `<serial>=Expired`); alone, or before another operation |
 | `-name`, `-section` | `val` | **Always a usage error** — CA section selection is config-file-only, not exposed on the CLI |
-| `-policy` | `val` | **Always a usage error** — same as above, and see the policy-enforcement gap below |
+| `-policy` | `val` | The policy section, instead of the config's `policy` |
+| `-preserveDN` | | Keep the request's subject as it is, rather than as the policy orders it |
+| `-noemailDN` | | Leave emailAddress out of the subject (config `email_in_dn = no`) |
 | `certreq` | (positional) | Alternative to `-in` for the CSR to sign |
 
 ## Modes
@@ -63,6 +65,17 @@ and **`-revoke`**.
   exist.
 - **`-revoke <cert>`**: marks the given certificate's database entry as
   revoked (`R`). Does not take `-out`.
+
+## Subject and policy
+
+The policy section lists name fields (short or long names) as `optional`,
+`supplied` (must be in the request) or `match` (must equal the CA
+certificate's, string type included). As in OpenSSL, the certificate's
+subject is built in the section's order, each field its own RDN, and
+fields the policy doesn't list are dropped; `-preserveDN` keeps the
+request's subject as it is instead, after the same checks. `email_in_dn =
+no` (or `-noemailDN`) then drops emailAddress. The config's `preserve` is
+ignored, as by OpenSSL 3.5. The request's signature must verify.
 
 ## Database / directory state
 
@@ -124,12 +137,8 @@ with real `openssl`).
 Full details in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md). Summary:
 
-- **`policy` is not enforced.** The config's `policy` key and its
-  section's `match`/`supplied`/`optional` rules are not read, so nothing
-  checks them against the CSR's subject.
-  In practice, `ca` copies the CSR's subject through unchanged regardless
-  of the configured policy. `-name`/`-section`/`-policy` as *command-line*
-  flags are unconditionally rejected — config is the only way to select a
-  `[ca]` section, and even then the policy section is inert. See
-  [config-files.md](config-files.md).
+- **`-name`/`-section` are rejected**: the `[ca]` section's `default_ca`
+  is always used.
+- **A request whose signature doesn't verify fails** with OpenSSL's
+  message; OpenSSL prints it but exits 0, having issued nothing.
 - **No private-key passphrase/encryption support.**

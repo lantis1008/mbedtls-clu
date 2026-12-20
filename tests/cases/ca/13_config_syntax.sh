@@ -16,7 +16,13 @@ printf '%s\n' \
     'private_key   = ./ca.key.pem' \
     'default_days  = 10' \
     'default_md    = sha384' \
+    'policy        = my_policy' \
     'x509_extensions = my_ext' \
+    '' \
+    '[ my_policy ]' \
+    'commonName    = supplied' \
+    'countryName   = optional' \
+    'organizationName = optional' \
     '' \
     '[ my_ext ]' \
     'basicConstraints = CA:FALSE' \
