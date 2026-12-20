@@ -95,7 +95,7 @@ while IFS= read -r case_file; do
     fi
 
     log_file=$(mktemp)
-    CASE_ID="$case_id" sh "$case_file" >"$log_file" 2>&1
+    CASE_ID="$case_id" sh "$case_file" >"$log_file" 2>&1 </dev/null
     case_exit=$?
     [ "$TESTS_VERBOSE" = "1" ] && cat "$log_file"
 
