@@ -13,7 +13,20 @@ BIN_NAME ?= mbedtls
 OBJS := mbedtls-clu.o mbedtlsclu_common.o clu_conf.o clu_x509_ext.o clu_ec.o clu_name.o clu_text.o util.o x509_create.o x509write_crl.o \
 	ca.o ca_db.o crl.o dhparam.o ecparam.o enc.o genpkey.o pkey.o rand.o req.o verify.o x509.o
 
+# A build from this git checkout names its commit; release and OpenWrt builds
+# (no ../.git, so never an enclosing tree's) don't
+ifneq ($(wildcard ../.git),)
+GIT_REV := $(shell git -C .. describe --tags --always --dirty 2>/dev/null)
+endif
+
 all: mbedtls-clu
+
+ifneq ($(GIT_REV),)
+mbedtls-clu.o: REV_DEFS := -DMBEDTLSCLU_GIT_REV='"$(GIT_REV)"'
+# Rebuilt each time, so the commit is never stale
+mbedtls-clu.o: FORCE
+endif
+FORCE:
 
 mbedtls-clu: $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS) $(LIBS)
@@ -25,7 +38,7 @@ clu_mbedtls_check.ok: clu_mbedtls_check.c clu_mbedtls_check.h
 
 # Every object depends on every header: simple, and the project is small
 %.o: %.c $(wildcard *.h) | clu_mbedtls_check.ok
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEFS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEFS) $(REV_DEFS) -c $< -o $@
 
 install: mbedtls-clu
 	install -d "$(DESTDIR)$(BINDIR)"
@@ -37,4 +50,4 @@ uninstall:
 clean:
 	rm -f *.o *~ .*sw* mbedtls-clu clu_mbedtls_check.ok
 
-.PHONY: all install uninstall clean
+.PHONY: all install uninstall clean FORCE

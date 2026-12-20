@@ -19,8 +19,6 @@
 #ifndef MBEDTLSCLU_COMMON
 #define MBEDTLSCLU_COMMON
 
-#define MBEDTLSCLU_VERSION	"1.2.0"
-
 #include "clu_mbedtls_check.h"
 
 #include "mbedtls/platform.h"

@@ -23,6 +23,7 @@
  */
 
 #include "mbedtlsclu.h"
+#include "version.h"
 #include "mbedtls/error.h"
 #include "mbedtls/version.h"
 #if defined(MBEDTLS_USE_PSA_CRYPTO)
@@ -94,7 +95,7 @@ int main(int argc, char** argv)
 	}
 	if(strcmp(cmd, "version") == 0)
 	{
-		mbedtls_printf("MbedTLS-CLU %s (Library: %s)\n", MBEDTLSCLU_VERSION, MBEDTLS_VERSION_STRING_FULL);
+		mbedtls_printf("MbedTLS-CLU %s (Library: %s)\n", MBEDTLSCLU_VERSION_TEXT, MBEDTLS_VERSION_STRING_FULL);
 		exit_code = MBEDTLS_EXIT_SUCCESS;
 		goto exit;
 	}
