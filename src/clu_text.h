@@ -23,7 +23,34 @@
 #include "mbedtls/x509_crt.h"
 #include "clu_name.h"
 
-/* Print crt as openssl's X509_print_ex, names per opt. Returns 0, or -1 if out failed */
-int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt* opt);
+/* -certopt flags, openssl's X509_FLAG_* and X509V3_EXT_* values */
+#define CLU_CERTOPT_NO_HEADER		0x0001UL
+#define CLU_CERTOPT_NO_VERSION		0x0002UL
+#define CLU_CERTOPT_NO_SERIAL		0x0004UL
+#define CLU_CERTOPT_NO_SIGNAME		0x0008UL
+#define CLU_CERTOPT_NO_ISSUER		0x0010UL
+#define CLU_CERTOPT_NO_VALIDITY		0x0020UL
+#define CLU_CERTOPT_NO_SUBJECT		0x0040UL
+#define CLU_CERTOPT_NO_PUBKEY		0x0080UL
+#define CLU_CERTOPT_NO_EXTENSIONS	0x0100UL
+#define CLU_CERTOPT_NO_SIGDUMP		0x0200UL
+#define CLU_CERTOPT_NO_AUX			0x0400UL
+#define CLU_CERTOPT_NO_ATTRIBUTES	0x0800UL
+#define CLU_CERTOPT_EXT_MASK		0xF0000UL
+#define CLU_CERTOPT_EXT_ERROR		0x10000UL
+#define CLU_CERTOPT_EXT_PARSE		0x20000UL
+#define CLU_CERTOPT_EXT_DUMP		0x30000UL
+
+/* CLU_OPT_FN_ARG handler for -certopt; target is an unsigned long of CLU_CERTOPT_* flags */
+int clu_opt_certopt(void* ctx, const char* name, const char* value);
+
+/* Print crt as openssl's X509_print_ex, names per opt, sections per certopt flags. Returns 0, or -1 if out failed */
+int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt* opt, unsigned long certopt);
+
+/* A time as openssl's ASN1_TIME_print_ex: "Jan  2 03:04:05 2027 GMT", or "2027-01-02 03:04:05Z" if iso */
+void clu_time_text(char* buf, size_t size, const mbedtls_x509_time* t, int iso);
+
+/* A serial as openssl's i2a_ASN1_INTEGER (uppercase hex, "-" if negative); free it */
+char* clu_serial_hex(const mbedtls_x509_buf* serial);
 
 #endif

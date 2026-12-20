@@ -57,7 +57,18 @@ unpacks it into `tests/host-easyrsa/` and applies Gargoyle's
 the script under test is the one Gargoyle ships. `EASYRSA_DIR` can point
 the cases at another `easyrsa3` directory instead. `tests/lib/easyrsa.sh`
 holds the helpers: `easyrsa_init` writes Gargoyle's `vars` for either
-binary, `run_easyrsa` runs a command.
+binary, `run_easyrsa` runs a command, `easyrsa_steps` runs several and keeps
+each one's exit and stderr, and `easyrsa_assert_steps` checks both tools'
+runs exited 0 with no `Unknown option` from us. `gargoyle_server`,
+`gargoyle_keep` and `gargoyle_fresh` replay `openvpn.sh`: its server setup,
+the PKI files it keeps between runs, and the fresh EasyRSA tree it seeds
+from them for each client change.
+
+| Case | Covers |
+|---|---|
+| `easyrsa/01` | Gargoyle's server PKI: `init-pki`, `gen-dh`, `build-ca`, `build-server-full`, `gen-crl` |
+| `easyrsa/02` | Gargoyle's client changes: adding clients, revoking one, regenerating the CRL |
+| `easyrsa/03` | Other EasyRSA commands: `show-cert`, `show-ca`, `revoke`, `show-revoke`, `show-crl`, `renew`, `show-expire` |
 
 ## Building
 

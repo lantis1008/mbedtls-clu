@@ -147,6 +147,15 @@ place to record the next one found.
   certificate policies, ...) prints raw, as OpenSSL prints one it can't
   decode. A SAN `otherName` prints `othername:<unsupported>`; RSA-PSS
   parameters and explicit EC parameters aren't printed.
+- **`x509 -inform` isn't enforced**: PEM and DER are both read whatever it
+  says, where OpenSSL refuses the other format.
+- **`x509 -certopt ext_parse` is refused.** OpenSSL prints an ASN.1 parse
+  of each extension it can't decode; `ext_default`, `ext_error` and
+  `ext_dump` match OpenSSL.
+- **EasyRSA commands needing utilities we don't have:** `update-db`
+  (`ca -updatedb`), `export-p12` (`pkcs12`), `verify-cert` (`verify`) and
+  `show-req` (`req -reqopt`, with `req -text` in OpenSSL's layout) fail.
+  Gargoyle uses none of them. `easyrsa/03` covers the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.
 - **`req -text` and `crl -text` still use their own layouts**, not

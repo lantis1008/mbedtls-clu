@@ -236,11 +236,11 @@ char* clu_read_file(const char* path, size_t* length)
 	size_t len = 0;
 	size_t got;
 
-	if(stat(path, &st) != 0 || S_ISDIR(st.st_mode))
+	if(path == NULL)
 	{
-		return NULL;
+		f = stdin;
 	}
-	if((f = fopen(path, "r")) == NULL)
+	else if(stat(path, &st) != 0 || S_ISDIR(st.st_mode) || (f = fopen(path, "r")) == NULL)
 	{
 		return NULL;
 	}
@@ -258,7 +258,10 @@ char* clu_read_file(const char* path, size_t* length)
 			cap *= 2;
 		}
 	}
-	fclose(f);
+	if(f != stdin)
+	{
+		fclose(f);
+	}
 	data[len] = '\0';
 	if(length != NULL)
 	{

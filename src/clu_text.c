@@ -286,13 +286,48 @@ static void print_serial(tbuf* b, const mbedtls_x509_buf* serial)
 	free(m);
 }
 
-static void print_time(tbuf* b, const mbedtls_x509_time* t)
+void clu_time_text(char* buf, size_t size, const mbedtls_x509_time* t, int iso)
 {
 	static const char* const months[] = {
 		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 	};
 	const char* mon = (t->mon >= 1 && t->mon <= 12 ? months[t->mon - 1] : "???");
-	tb_printf(b, "%s %2d %02d:%02d:%02d %d GMT", mon, t->day, t->hour, t->min, t->sec, t->year);
+
+	if(iso)
+	{
+		snprintf(buf, size, "%04d-%02d-%02d %02d:%02d:%02dZ", t->year, t->mon, t->day, t->hour, t->min, t->sec);
+	}
+	else
+	{
+		snprintf(buf, size, "%s %2d %02d:%02d:%02d %d GMT", mon, t->day, t->hour, t->min, t->sec, t->year);
+	}
+}
+
+static void print_time(tbuf* b, const mbedtls_x509_time* t)
+{
+	char s[64];
+	clu_time_text(s, sizeof(s), t, 0);
+	tb_printf(b, "%s", s);
+}
+
+char* clu_serial_hex(const mbedtls_x509_buf* serial)
+{
+	size_t n;
+	int neg;
+	unsigned char* m = int_magnitude(serial->p, serial->len, &n, &neg);
+	char* s = xmalloc(2 * n + 2);
+	size_t k = 0;
+
+	if(neg)
+	{
+		s[k++] = '-';
+	}
+	for(size_t i = 0; i < n; i++)
+	{
+		k += (size_t)sprintf(s + k, "%02X", m[i]);
+	}
+	free(m);
+	return s;
 }
 
 static void print_name_line(tbuf* b, const char* label, const mbedtls_x509_name* name, const clu_nameopt* opt)
@@ -933,6 +968,10 @@ static int decode_ext(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, co
 			return 0;
 		}
 	}
+	else
+	{
+		return 1;
+	}
 
 	if(ret == 0)
 	{
@@ -940,6 +979,36 @@ static int decode_ext(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, co
 	}
 	vals_free(&out);
 	return ret;
+}
+
+/* openssl's BIO_dump_indent */
+static void dump_indent(tbuf* b, const unsigned char* p, size_t n, int indent)
+{
+	int width = 16 - ((indent - (indent > 6 ? 6 : indent) + 3) / 4);
+
+	for(size_t row = 0; row * (size_t)width < n; row++)
+	{
+		size_t base = row * (size_t)width;
+		tb_printf(b, "%*s%04x - ", indent, "", (unsigned int)base);
+		for(int j = 0; j < width; j++)
+		{
+			if(base + (size_t)j < n)
+			{
+				tb_printf(b, "%02x%c", p[base + (size_t)j], (j == 7 ? '-' : ' '));
+			}
+			else
+			{
+				tb_printf(b, "   ");
+			}
+		}
+		tb_printf(b, "  ");
+		for(int j = 0; j < width && base + (size_t)j < n; j++)
+		{
+			unsigned char c = p[base + (size_t)j];
+			tb_printf(b, "%c", (c >= ' ' && c <= '~') ? c : '.');
+		}
+		tb_put(b, "\n", 1);
+	}
 }
 
 /* openssl's ASN1_STRING_print: printable bytes, '.' for the rest */
@@ -957,7 +1026,7 @@ static void raw_print(tbuf* b, const unsigned char* p, size_t n)
 }
 
 /* openssl's X509V3_extensions_print */
-static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext)
+static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext, unsigned long certopt)
 {
 	unsigned char* p = v3_ext->p;
 	const unsigned char* end;
@@ -1002,14 +1071,21 @@ static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext)
 		tb_printf(b, "            ");
 		tb_oid(b, ext_names, oid.p, oid.len);
 		tb_printf(b, ": %s\n", (critical ? "critical" : ""));
-		if(decode_ext(&decoded, &oid, p, p + len, 16) == 0)
+		switch(decode_ext(&decoded, &oid, p, p + len, 16) == 0 ? -1 : (int)(certopt & CLU_CERTOPT_EXT_MASK))
 		{
-			tb_put(b, decoded.s, decoded.len);
-		}
-		else
-		{
-			tb_indent(b, 16);
-			raw_print(b, p, len);
+			case -1:
+				tb_put(b, decoded.s, decoded.len);
+				break;
+			case CLU_CERTOPT_EXT_ERROR:
+				tb_printf(b, "%16s%s", "", (oid_name(ext_names, oid.p, oid.len) != NULL ? "<Parse Error>" : "<Not Supported>"));
+				break;
+			case CLU_CERTOPT_EXT_DUMP:
+				dump_indent(b, p, len, 16);
+				break;
+			default:
+				tb_indent(b, 16);
+				raw_print(b, p, len);
+				break;
 		}
 		free(decoded.s);
 		tb_put(b, "\n", 1);
@@ -1034,38 +1110,130 @@ static void print_uid(tbuf* b, const char* label, const mbedtls_x509_buf* uid)
 	sig_dump(b, uid->p + 1, uid->len - 1, 12);
 }
 
-int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt* opt)
+int clu_opt_certopt(void* ctx, const char* name, const char* value)
+{
+	static const struct { const char* name; unsigned long flag; unsigned long mask; } tbl[] = {
+		{ "compatible", 0, ~0UL },
+		{ "ca_default", CLU_CERTOPT_NO_ISSUER | CLU_CERTOPT_NO_PUBKEY | CLU_CERTOPT_NO_HEADER | CLU_CERTOPT_NO_VERSION, ~0UL },
+		{ "no_header", CLU_CERTOPT_NO_HEADER, 0 },
+		{ "no_version", CLU_CERTOPT_NO_VERSION, 0 },
+		{ "no_serial", CLU_CERTOPT_NO_SERIAL, 0 },
+		{ "no_signame", CLU_CERTOPT_NO_SIGNAME, 0 },
+		{ "no_validity", CLU_CERTOPT_NO_VALIDITY, 0 },
+		{ "no_subject", CLU_CERTOPT_NO_SUBJECT, 0 },
+		{ "no_issuer", CLU_CERTOPT_NO_ISSUER, 0 },
+		{ "no_pubkey", CLU_CERTOPT_NO_PUBKEY, 0 },
+		{ "no_extensions", CLU_CERTOPT_NO_EXTENSIONS, 0 },
+		{ "no_sigdump", CLU_CERTOPT_NO_SIGDUMP, 0 },
+		{ "no_aux", CLU_CERTOPT_NO_AUX, 0 },
+		{ "no_attributes", CLU_CERTOPT_NO_ATTRIBUTES, 0 },
+		{ "ext_default", 0, CLU_CERTOPT_EXT_MASK },
+		{ "ext_error", CLU_CERTOPT_EXT_ERROR, CLU_CERTOPT_EXT_MASK },
+		{ "ext_parse", CLU_CERTOPT_EXT_PARSE, CLU_CERTOPT_EXT_MASK },
+		{ "ext_dump", CLU_CERTOPT_EXT_DUMP, CLU_CERTOPT_EXT_MASK },
+		{ NULL, 0, 0 }
+	};
+	unsigned long* flags = ctx;
+	unsigned long count;
+	char** parts = clu_split(value, ",", -1, &count);
+	int ret = 0;
+
+	for(unsigned long i = 0; i < count && ret == 0; i++)
+	{
+		const char* part = parts[i];
+		int on = 1;
+		size_t k = 0;
+
+		if(*part == '-' || *part == '+')
+		{
+			on = (*part++ == '+');
+		}
+		while(tbl[k].name != NULL && strcasecmp(tbl[k].name, part) != 0)
+		{
+			k++;
+		}
+		if(tbl[k].name == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Unknown %s option: %s\n", name, parts[i]);
+			ret = -1;
+		}
+		else if(tbl[k].flag == CLU_CERTOPT_EXT_PARSE)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "%s %s is not supported\n", name, part);
+			ret = -1;
+		}
+		else
+		{
+			*flags &= ~tbl[k].mask;
+			*flags = (on ? *flags | tbl[k].flag : *flags & ~tbl[k].flag);
+		}
+	}
+	clu_strv_free(parts);
+	return ret;
+}
+
+int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt* opt, unsigned long certopt)
 {
 	tbuf b = { 0 };
 	int ret = 0;
 
-	tb_printf(&b, "Certificate:\n    Data:\n");
-	if(crt->version >= 1 && crt->version <= 3)
+	if(!(certopt & CLU_CERTOPT_NO_HEADER))
 	{
-		tb_printf(&b, "        Version: %d (0x%x)\n", crt->version, (unsigned int)(crt->version - 1));
+		tb_printf(&b, "Certificate:\n    Data:\n");
 	}
-	else
+	if(!(certopt & CLU_CERTOPT_NO_VERSION))
 	{
-		tb_printf(&b, "        Version: Unknown (%d)\n", crt->version - 1);
+		if(crt->version >= 1 && crt->version <= 3)
+		{
+			tb_printf(&b, "        Version: %d (0x%x)\n", crt->version, (unsigned int)(crt->version - 1));
+		}
+		else
+		{
+			tb_printf(&b, "        Version: Unknown (%d)\n", crt->version - 1);
+		}
 	}
-	print_serial(&b, &crt->serial);
-	tb_printf(&b, "    ");
-	print_sig_alg(&b, &crt->sig_oid);
-	tb_put(&b, "\n", 1);
-	print_name_line(&b, "Issuer", &crt->issuer, opt);
-	tb_printf(&b, "        Validity\n            Not Before: ");
-	print_time(&b, &crt->valid_from);
-	tb_printf(&b, "\n            Not After : ");
-	print_time(&b, &crt->valid_to);
-	tb_put(&b, "\n", 1);
-	print_name_line(&b, "Subject", &crt->subject, opt);
-	print_public_key(&b, &crt->pk_raw);
+	if(!(certopt & CLU_CERTOPT_NO_SERIAL))
+	{
+		print_serial(&b, &crt->serial);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_SIGNAME))
+	{
+		tb_printf(&b, "    ");
+		print_sig_alg(&b, &crt->sig_oid);
+		tb_put(&b, "\n", 1);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_ISSUER))
+	{
+		print_name_line(&b, "Issuer", &crt->issuer, opt);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_VALIDITY))
+	{
+		tb_printf(&b, "        Validity\n            Not Before: ");
+		print_time(&b, &crt->valid_from);
+		tb_printf(&b, "\n            Not After : ");
+		print_time(&b, &crt->valid_to);
+		tb_put(&b, "\n", 1);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_SUBJECT))
+	{
+		print_name_line(&b, "Subject", &crt->subject, opt);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_PUBKEY))
+	{
+		print_public_key(&b, &crt->pk_raw);
+	}
 	print_uid(&b, "Issuer", &crt->issuer_id);
 	print_uid(&b, "Subject", &crt->subject_id);
-	print_extensions(&b, &crt->v3_ext);
-	print_sig_alg(&b, &crt->sig_oid);
-	tb_printf(&b, "\n    Signature Value:");
-	sig_dump(&b, crt->MBEDTLS_PRIVATE(sig).p, crt->MBEDTLS_PRIVATE(sig).len, 8);
+	if(!(certopt & CLU_CERTOPT_NO_EXTENSIONS))
+	{
+		print_extensions(&b, &crt->v3_ext, certopt);
+	}
+	if(!(certopt & CLU_CERTOPT_NO_SIGDUMP))
+	{
+		print_sig_alg(&b, &crt->sig_oid);
+		tb_printf(&b, "\n    Signature Value:");
+		sig_dump(&b, crt->MBEDTLS_PRIVATE(sig).p, crt->MBEDTLS_PRIVATE(sig).len, 8);
+	}
 
 	if(fwrite(b.s, 1, b.len, out) != b.len)
 	{
