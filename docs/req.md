@@ -44,9 +44,8 @@ mbedtls-clu req [options]
   usage error.
 - **Digest selection**: pass `-<digest-name>` directly (e.g. `-sha256`),
   not `-md sha256` (unlike `ca`, which does use `-md`). If omitted, falls
-  back to `-config`'s `[req] default_md`; if neither is given, `req` exits
-  to usage rather than defaulting to SHA-256, despite what the usage text
-  implies (see gap below).
+  back to `-config`'s `[req] default_md`; if neither is given, SHA-256 is
+  used, as in OpenSSL.
 - **Subject**: `-subj` accepts both the OpenSSL slash syntax
   (`/C=GB/O=Org/CN=host`) and mbedtls's native comma syntax
   (`C=GB,O=Org,CN=host`); which one is used is auto-detected from the
@@ -115,9 +114,6 @@ Full details and rationale in
 - **`-newkey` supports `rsa[:bits]` and `ec:<paramfile>` only.** Explicit
   EC parameters, a certificate as the parameter file, `param:<file>` and
   `-pkeyopt` are not supported.
-- **No digest default in practice.** Despite the usage text claiming
-  SHA-256 is the default, there is no actual fallback if neither a
-  `-<digest>` flag nor `[req] default_md` is set — `req` exits to usage.
 - **`-in <csr> -x509` is refused.** There is no "convert an existing CSR
   to a self-signed cert" workflow in `req`; use `ca` to turn a CSR into a
   certificate instead.

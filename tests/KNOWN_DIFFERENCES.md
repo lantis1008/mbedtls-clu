@@ -56,11 +56,6 @@ place to record the next one found.
 - **`req -set_serial` is base-10 only.** OpenSSL also accepts a
   `0x`-prefixed hex value; mbedtls-clu's `mbedtls_mpi_read_string(&serial,
   10, serialval)` call is hardcoded to base 10.
-- **`req`'s usage text claims digest defaults to SHA256, but there is no
-  actual fallback.** If neither a digest flag (e.g. `-sha256`) nor a
-  config `default_md` is supplied, `req_main` exits to usage instead of
-  defaulting. Every `req` test case in this suite passes an explicit digest
-  flag for this reason.
 - **`genpkey -pkeyopt ec_param_enc:explicit` is refused** (mbedtls writes
   named curves only); OpenSSL can write explicit parameters.
 - **`crl` only supports a minimal, high-value subset of real `openssl crl`'s

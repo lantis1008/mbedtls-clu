@@ -43,9 +43,8 @@ assert_eq "$(sig_alg)" "sha512WithRSAEncryption" "the last of a repeated key sho
 # Keys in another named section do not leak into [req]
 printf '%s\n' '[req]' 'distinguished_name = dn' '[dn]' 'commonName_default = x' \
     '[other]' 'default_md = sha512' > isolated.cnf
-run_clu req -x509 -new -key "$key" -config isolated.cnf -out none.pem
-assert_exit_nonzero "$LAST_EXIT" "default_md in [other] should not apply to req"
-assert_contains "$LAST_STDERR" "No digest" "the digest should be reported missing"
+cert_from isolated.cnf -subj "CN=isolated.example.com"
+assert_eq "$(sig_alg)" "sha256WithRSAEncryption" "default_md in [other] should not apply to req"
 
 # A missing distinguished_name section is not fatal when -subj is given
 printf '%s\n' '[req]' 'distinguished_name = nowhere' 'default_md = sha256' > nodn.cnf

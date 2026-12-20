@@ -18,7 +18,6 @@ check "Unknown option: -sha999"            -sha999 -key "$key" -subj CN=x -out r
 check "Invalid format"                     -sha256 -key "$key" -subj CN=x -outform XML -out r.csr
 check "-new and -in cannot be used"        -new -in x.csr -out r.csr
 check "-key and -newkey cannot be used"    -key "$key" -newkey rsa:2048 -keyout k.pem -out r.csr
-check "No digest"                          -key "$key" -subj CN=x -out r.csr
 check "No subject"                         -sha256 -key "$key" -out r.csr
 check "-newkey needs -keyout"              -sha256 -newkey rsa:2048 -subj CN=x -out r.csr
 check "Invalid -newkey RSA size"           -sha256 -newkey rsa:512 -keyout k.pem -subj CN=x -out r.csr

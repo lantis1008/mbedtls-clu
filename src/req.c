@@ -254,7 +254,7 @@ static char* req_subject_from_conf(const clu_conf* conf, const char* dn_section)
 	return subject;
 }
 
-/* The digest named on the command line or in the config */
+/* The digest named on the command line or in the config, else SHA256 */
 static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
 {
 	char* upper;
@@ -262,8 +262,8 @@ static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
 
 	if(name == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No digest: use e.g. -sha256, or set default_md in the config\n");
-		return -1;
+		*md_alg = DFL_MD_ALG;
+		return 0;
 	}
 	upper = xstrdup(name);
 	clu_str_upper(upper);
