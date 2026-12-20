@@ -125,6 +125,21 @@ place to record the next one found.
 - **`rand 0` is accepted** (empty output; `-hex` prints just the LF),
   where OpenSSL requires a positive count. `K`/`M`/`G`/`T` suffixes on the
   count are not supported.
+- **EasyRSA's `build-server-full` exits 1 after issuing the certificate.**
+  It then reads the certificate type from `x509 -noout -text`, looking for
+  OpenSSL's `X509v3 Extended Key Usage:` heading, which our mbedtls-style
+  `-text` doesn't print, so the inline file holds an error. Gargoyle
+  ignores the exit code. `easyrsa/01` checks everything up to that point;
+  openssl's `-text` layout for extensions is the next fix.
+- **Extensions are written in a fixed order** (basicConstraints, SKI, AKI,
+  keyUsage, extendedKeyUsage, nsCertType, subjectAltName). OpenSSL follows
+  the config section's order. The values are the same.
+- **`req` writes a subject from the config's `*_default` values in a fixed
+  order** (CN, emailAddress, O, OU, L, ST, C); OpenSSL follows the
+  section's order, e.g. EasyRSA's C, ST, L, O, OU, CN, emailAddress.
+- **`-nameopt` knows openssl's usual attribute names** (the X.520 ones,
+  emailAddress, DC, UID, jurisdiction*); any other attribute prints as a
+  dotted OID, where OpenSSL may know its name.
 - **`x509 -text`/`ca`'s database format are not line-for-line identical to
   OpenSSL's own `-text`/`index.txt` formats**, by design — this test suite
   only ever asserts semantic/field content (via openssl-as-extractor, or

@@ -39,6 +39,26 @@ This step is **never** invoked automatically by anything else in `tests/`
 or by the Makefiles — it touches the network, so it's a deliberate, manual,
 one-time action. Re-running it after a successful build is a fast no-op.
 
+## Optional setup: EasyRSA
+
+The `tests/cases/easyrsa/` cases replay EasyRSA with `EASYRSA_OPENSSL`
+pointing at mbedtls-clu, as Gargoyle's OpenVPN setup does, and compare the
+result with the same run under openssl. They skip until EasyRSA is set up:
+
+```sh
+sh tests/setup-easyrsa.sh                    # downloads EasyRSA 3.1.7
+sh tests/setup-easyrsa.sh <tarball>          # or use a local copy, e.g. Gargoyle's
+                                             # downloaded/openvpn-gargoyle-easy-rsa-3.1.7.tar.gz
+```
+
+It checks the tarball against the hash in Gargoyle's package Makefile,
+unpacks it into `tests/host-easyrsa/` and applies Gargoyle's
+`200-add_mbedtls_support.patch` (a copy is in `tests/fixtures/easyrsa/`), so
+the script under test is the one Gargoyle ships. `EASYRSA_DIR` can point
+the cases at another `easyrsa3` directory instead. `tests/lib/easyrsa.sh`
+holds the helpers: `easyrsa_init` writes Gargoyle's `vars` for either
+binary, `run_easyrsa` runs a command.
+
 ## Building
 
 ```sh

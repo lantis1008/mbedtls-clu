@@ -1,3 +1,4 @@
 /build/
 /host-mbedtls/
 /workdir/
+/host-easyrsa/
