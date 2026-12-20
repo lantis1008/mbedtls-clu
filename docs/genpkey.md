@@ -22,8 +22,8 @@ mbedtls-clu genpkey [options]
 | `-outform` | `PEM\|DER` | Output format. As OpenSSL 3, PEM is PKCS#8 (`PRIVATE KEY`) and DER the traditional form |
 | `-outpubkey` | `outfile` | Also write the public key, in `-outform`, before the private key (`-` for stdout). If it can't be opened, OpenSSL's messages are printed and the private key is still written, but the exit code is 1 (OpenSSL's is 0) |
 | `-text` | | Print the key's components after the key, in the same output, as `openssl pkey -text` (`genpkey/12`) |
-| `-pass` | `val` | **Not supported** — rejected with an error; keys are always written unencrypted |
-| `-*` | | **Not supported** — cipher flags (e.g. `-aes256`) are rejected with an error |
+| `-pass` | `val` | Pass phrase for an encrypted key: `pass:`, `file:` or `env:`. Ignored without a cipher, as OpenSSL |
+| `-<cipher>` | | Encrypt a PEM key as OpenSSL 3 does (`ENCRYPTED PRIVATE KEY`: PBES2, PBKDF2 with hmacWithSHA256): `-aes128`, `-aes192`, `-aes256`, `-des3`, or the long names (`-aes-256-cbc`, `-des-ede3-cbc`), any case. DER output ignores it and is unencrypted, as OpenSSL. Other ciphers are refused, with OpenSSL's errors for AEAD ciphers and for two cipher options (`pkey/02`) |
 
 ### `-pkeyopt` values
 
@@ -53,5 +53,6 @@ Full details in
 - **Only `rsa` and `ec`** — no dsa/ed25519/dh key types.
 - **`ec_param_enc:explicit` is refused.** Keys are always written with a
   named curve.
-- **No private-key passphrase/encryption support** — `-pass` and cipher
-  selection are explicitly unsupported.
+- **No pass phrase prompt:** a cipher needs `-pass`.
+- **Only AES-CBC and DES-EDE3-CBC** for encrypted keys, the ciphers mbedtls
+  can read back; OpenSSL also takes Camellia, ARIA, ECB/CFB modes, ...

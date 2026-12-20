@@ -107,9 +107,9 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
 	"    -out outfile			Output file (default: stdout)\n"														\
 	"    -outform PEM|DER		Output format (DER or PEM): PEM is PKCS#8, DER the traditional form\n"	\
 	"    -outpubkey outfile		Output file for the public key, in -outform (- for stdout)\n"	\
-	"    -pass val				UNSUPPORTED Output file pass phrase source\n"						\
+	"    -pass val				Output file pass phrase source (pass:, file: or env:), with a cipher\n"	\
 	"    -text					Print the private key in text, after the key\n"									\
-	"    -*						UNSUPPORTED Cipher to use to encrypt the key\n"						\
+	"    -<cipher>				Encrypt the PEM key (PKCS#8): aes128, aes192, aes256 (or aes-256-cbc...) or des3\n"	\
 	"\n\n available pkeyopt values (opt:value):\n"													\
 	"    rsa_keygen_bits:bits				Sets bit size of RSA key. Default bits 2048\n"			\
 	USAGE_EC_PKEYOPT
@@ -145,16 +145,27 @@ static int pub_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 	return mbedtls_pk_write_pubkey_der((mbedtls_pk_context*)key, buf, size);
 }
 
-int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file)
+int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file,
+                      mbedtls_cipher_type_t cipher, const char* pass, clu_rng* rng)
 {
-	/* As openssl 3: PEM is PKCS#8, DER the traditional form */
+	/* As openssl 3: PEM is PKCS#8, encrypted if there's a cipher; DER the traditional form */
+	clu_pk_enc enc = { key, cipher, pass };
+	int encrypt = (format == FORMAT_PEM && cipher != MBEDTLS_CIPHER_NONE);
 	unsigned char* buf;
 	unsigned char* der;
 	size_t len;
 	FILE* out;
 	int ret;
 
-	if((ret = clu_encode_der((format == FORMAT_PEM ? pkcs8_der : key_der), key, NULL, &buf, &der, &len)) != 0)
+	if(encrypt)
+	{
+		ret = clu_encode_der(clu_der_pkcs8_enc, &enc, rng, &buf, &der, &len);
+	}
+	else
+	{
+		ret = clu_encode_der((format == FORMAT_PEM ? pkcs8_der : key_der), key, NULL, &buf, &der, &len);
+	}
+	if(ret != 0)
 	{
 		clu_err(ret, "Encoding the private key");
 		return -1;
@@ -168,7 +179,7 @@ int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const ch
 	if(format == FORMAT_PEM)
 	{
 		char* pem = NULL;
-		if((ret = clu_pem_encode("PRIVATE KEY", der, len, &pem)) == 0)
+		if((ret = clu_pem_encode((encrypt ? "ENCRYPTED PRIVATE KEY" : "PRIVATE KEY"), der, len, &pem)) == 0)
 		{
 			ret = (fputs(pem, out) < 0 ? -1 : 0);
 			mbedtls_platform_zeroize(pem, strlen(pem));
@@ -404,6 +415,9 @@ int genpkey_main(int argc, char** argv, int argi)
 	int text = 0;
 	const char* outfile = NULL;
 	const char* outpubkey = NULL;
+	const char* pass_src = NULL;
+	char* pass = NULL;
+	clu_key_cipher kc = { "genpkey", NULL, MBEDTLS_CIPHER_NONE };
 	int output_format = DFL_FORMAT;
 	int algo, rsa_keysize, ec_curve, ec_curve_paramenc;
 	int use_dev_random = DFL_USE_DEV_RANDOM;
@@ -423,9 +437,10 @@ int genpkey_main(int argc, char** argv, int argi)
 		{ "-text",         CLU_OPT_FLAG,   &text,           1, NULL },
 		{ "-outpubkey",    CLU_OPT_STR,    &outpubkey,      0, NULL },
 		{ "-usedevrandom", CLU_OPT_FLAG,   &use_dev_random, 1, NULL },
+		{ "-pass",         CLU_OPT_STR,    &pass_src,       0, NULL },
 		{ NULL }
 	};
-	clu_opts parser = { "genpkey", opts, NULL, NULL, NULL, 0, 0 };
+	clu_opts parser = { "genpkey", opts, clu_opt_key_cipher, &kc, NULL, 0, 0 };
 
 	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
@@ -439,6 +454,15 @@ int genpkey_main(int argc, char** argv, int argi)
 	if(o.already_set)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Algorithm already set!\n");
+		goto exit;
+	}
+	if(pass_src != NULL && (pass = clu_passphrase_read(pass_src)) == NULL)
+	{
+		goto exit;
+	}
+	if(kc.opt != NULL && output_format == FORMAT_PEM && pass == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: %s needs -pass: there is no pass phrase prompt\n", kc.opt);
 		goto exit;
 	}
 	if(o.paramfile != NULL)
@@ -518,7 +542,7 @@ int genpkey_main(int argc, char** argv, int argi)
 
     /* As openssl: the public key first; if it can't be written, the private key still is, but we fail */
     int pub_failed = (outpubkey != NULL && genpkey_write_pubkey(&key, output_format, outpubkey) != 0);
-    if ((ret = genpkey_write_key(&key, text, output_format, outfile)) != 0 || pub_failed) {
+    if ((ret = genpkey_write_key(&key, text, output_format, outfile, kc.type, pass, &rng)) != 0 || pub_failed) {
         goto exit;
     }
 
@@ -530,6 +554,7 @@ exit:
 
     mbedtls_pk_free(&key);
     clu_rng_free(&rng);
+    clu_passphrase_free(pass);
 
     return exit_code;
 }

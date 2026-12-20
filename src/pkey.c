@@ -54,7 +54,8 @@
 	"    -text_pub				Output only the public key components in text form\n"				\
 	"    -ec_conv_form val		EC point form: only uncompressed is supported\n"					\
 	"    -ec_param_enc val		EC parameters encoding: only named_curve is supported\n"			\
-	"\n Writing an encrypted key (a cipher option and -passout) is not supported.\n"
+	"    -passout val			Output file pass phrase source (pass:, file: or env:)\n"			\
+	"    -<cipher>				Encrypt the PEM key (PKCS#8): aes128, aes192, aes256 (or aes-256-cbc...) or des3\n"
 
 #if !defined(MBEDTLS_PK_PARSE_C) || !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_FS_IO)
 int pkey_main(int argc, char** argv, int argi)
@@ -66,25 +67,6 @@ int pkey_main(int argc, char** argv, int argi)
 	mbedtls_exit(0);
 }
 #else
-
-/* A cipher option, as openssl's -aes256: recognised so that it can be refused clearly */
-static int opt_cipher(void* ctx, const char* name, const char* value)
-{
-	static const char* const ciphers[] = {
-		"aes128", "aes192", "aes256", "aes-128-cbc", "aes-192-cbc", "aes-256-cbc", "des", "des3", "des-ede3-cbc",
-		"des-cbc", "camellia128", "camellia192", "camellia256", "aria128", "aria192", "aria256"
-	};
-	(void)value;
-	for(size_t i = 0; i < sizeof(ciphers) / sizeof(ciphers[0]); i++)
-	{
-		if(strcasecmp(name + 1, ciphers[i]) == 0)
-		{
-			*(const char**)ctx = name;
-			return 0;
-		}
-	}
-	return -1;
-}
 
 static int pub_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 {
@@ -198,7 +180,9 @@ int pkey_main(int argc, char** argv, int argi)
 	const char* infile = NULL;
 	const char* outfile = NULL;
 	const char* passout = NULL;
-	const char* cipher = NULL;
+	char* pass_out = NULL;
+	clu_key_cipher kc = { "pkey", NULL, MBEDTLS_CIPHER_NONE };
+	const char* cipher;
 	const char* conv_form = NULL;
 	const char* param_enc = NULL;
 	char* passin = NULL;
@@ -239,7 +223,7 @@ int pkey_main(int argc, char** argv, int argi)
 		{ "-ec_param_enc", CLU_OPT_STR,    &param_enc,   0, NULL },
 		{ NULL }
 	};
-	clu_opts parser = { "pkey", opts, opt_cipher, &cipher, NULL, 0, 0 };
+	clu_opts parser = { "pkey", opts, clu_opt_key_cipher, &kc, NULL, 0, 0 };
 
 	switch(clu_parse_opts(argc, argv, argi, &parser))
 	{
@@ -250,6 +234,7 @@ int pkey_main(int argc, char** argv, int argi)
 		case CLU_OPTS_ERROR:
 			goto exit;
 	}
+	cipher = kc.opt;
 
 	/* openssl's checks and warnings, in its order */
 	if(traditional && (noout || outformat != FORMAT_PEM))
@@ -265,9 +250,9 @@ int pkey_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error: Cipher options are supported only for PEM output\n");
 		goto exit;
 	}
-	else if(cipher != NULL)
+	else if(cipher != NULL && traditional && !pubout && !pubin)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "pkey: Writing an encrypted key (%s) is not supported\n", cipher);
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "pkey: Writing an encrypted key in the traditional form is not supported: leave out -traditional for PKCS#8\n");
 		goto exit;
 	}
 	if((text || text_pub) && !noout && outformat == FORMAT_DER)
@@ -290,6 +275,19 @@ int pkey_main(int argc, char** argv, int argi)
 		goto exit;
 	}
 	pubout |= pubin;
+	if(cipher != NULL && !pubout)
+	{
+		/* No prompt: the pass phrase has to be given */
+		if(passout == NULL)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "pkey: %s needs -passout: there is no pass phrase prompt\n", cipher);
+			goto exit;
+		}
+		if((pass_out = clu_passphrase_read(passout)) == NULL)
+		{
+			goto exit;
+		}
+	}
 
 	if(clu_rng_seed(&rng, "pkey") != 0 || load_key(&key, infile, informat, pubin, passin, &rng) != 0)
 	{
@@ -319,11 +317,19 @@ int pkey_main(int argc, char** argv, int argi)
 	{
 		const char* label = "PRIVATE KEY";
 		clu_der_fn fn = pkcs8_der;
+		void* obj = &key;
+		clu_pk_enc enc = { &key, kc.type, pass_out };
 		int ret;
 		if(pubout)
 		{
 			label = "PUBLIC KEY";
 			fn = pub_der;
+		}
+		else if(pass_out != NULL)
+		{
+			label = "ENCRYPTED PRIVATE KEY";
+			fn = clu_der_pkcs8_enc;
+			obj = &enc;
 		}
 		else if(traditional || outformat == FORMAT_DER)
 		{
@@ -331,7 +337,7 @@ int pkey_main(int argc, char** argv, int argi)
 			label = (mbedtls_pk_get_type(&key) == MBEDTLS_PK_RSA ? "RSA PRIVATE KEY" : "EC PRIVATE KEY");
 			fn = traditional_der;
 		}
-		if((ret = clu_encode_der(fn, &key, &rng, &buf, &der, &len)) != 0)
+		if((ret = clu_encode_der(fn, obj, &rng, &buf, &der, &len)) != 0)
 		{
 			clu_err(ret, "Encoding the key");
 			goto exit;
@@ -377,6 +383,7 @@ exit:
 		free(buf);
 	}
 	clu_passphrase_free(passin);
+	clu_passphrase_free(pass_out);
 	mbedtls_pk_free(&key);
 	clu_rng_free(&rng);
 	return exit_code;

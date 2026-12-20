@@ -88,9 +88,9 @@ openssl_out pkey -pubout < rsa.pem > want.out
 "$MBEDTLS_CLU_BIN" pkey -pubout < rsa.pem > got.out 2>/dev/null
 assert_files_equal got.out want.out "pkey should read stdin without -in"
 
-# Writing an encrypted key isn't supported: a clear error, no key
-run_clu pkey -in ec.pem -aes256 -passout pass:x
-assert_exit_nonzero "$LAST_EXIT" "an encrypted key can't be written yet"
+# An encrypted key in the traditional form isn't supported: a clear error, no key
+run_clu pkey -in ec.pem -aes256 -passout pass:x -traditional
+assert_exit_nonzero "$LAST_EXIT" "an encrypted traditional key can't be written"
 assert_contains "$LAST_STDERR" "not supported" "the error should say why"
 assert_empty_file "$LAST_STDOUT" "no key should be written"
 for opt in "-ec_conv_form compressed" "-ec_param_enc explicit"; do

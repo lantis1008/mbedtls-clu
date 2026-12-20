@@ -19,6 +19,10 @@
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/asn1.h"
+#include "mbedtls/asn1write.h"
+#include "mbedtls/cipher.h"
+#include "mbedtls/oid.h"
+#include "mbedtls/pkcs5.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/pem.h"
 #include "mbedtls/platform_util.h"
@@ -688,9 +692,15 @@ int clu_parse_opts(int argc, char** argv, int argi, clu_opts* parser)
 		}
 		if(opt == NULL)
 		{
-			if(parser->unknown != NULL && parser->unknown(parser->unknown_ctx, arg, NULL) == 0)
+			int r = (parser->unknown != NULL ? parser->unknown(parser->unknown_ctx, arg, NULL) : -1);
+			if(r == 0)
 			{
 				continue;
+			}
+			if(r > 0)
+			{
+				fprintf(stderr, "%s: Use -help for summary.\n", parser->prog);
+				return CLU_OPTS_ERROR;
 			}
 			return clu_opt_error(parser, "Unknown option: %s", arg);
 		}
@@ -833,4 +843,175 @@ int clu_opt_passphrase(void* ctx, const char* name, const char* value)
 	clu_passphrase_free(*target);
 	*target = pass;
 	return 0;
+}
+
+/* The ciphers a private key can be written with (mbedtls's PKCS#8 reader knows them too) */
+static const struct { const char* name; const char* alias; mbedtls_cipher_type_t type; const char* oid; size_t oid_len; } key_ciphers[] = {
+	{ "aes-128-cbc",  "aes128", MBEDTLS_CIPHER_AES_128_CBC,  MBEDTLS_OID_AES_128_CBC,  MBEDTLS_OID_SIZE(MBEDTLS_OID_AES_128_CBC) },
+	{ "aes-192-cbc",  "aes192", MBEDTLS_CIPHER_AES_192_CBC,  MBEDTLS_OID_AES_192_CBC,  MBEDTLS_OID_SIZE(MBEDTLS_OID_AES_192_CBC) },
+	{ "aes-256-cbc",  "aes256", MBEDTLS_CIPHER_AES_256_CBC,  MBEDTLS_OID_AES_256_CBC,  MBEDTLS_OID_SIZE(MBEDTLS_OID_AES_256_CBC) },
+	{ "des-ede3-cbc", "des3",   MBEDTLS_CIPHER_DES_EDE3_CBC, MBEDTLS_OID_DES_EDE3_CBC, MBEDTLS_OID_SIZE(MBEDTLS_OID_DES_EDE3_CBC) },
+};
+#define N_KEY_CIPHERS (sizeof(key_ciphers) / sizeof(key_ciphers[0]))
+
+/* openssl cipher names that mbedtls's cipher table doesn't spell the same way */
+static const char* const other_ciphers[] = {
+	"des", "des-cbc", "des-ede", "des-ede-cbc", "des-ede3", "desx", "desx-cbc", "bf", "bf-cbc", "cast", "cast5-cbc",
+	"idea", "idea-cbc", "rc2", "rc2-cbc", "rc4", "seed", "seed-cbc", "sm4", "sm4-cbc",
+	"camellia128", "camellia192", "camellia256", "aria128", "aria192", "aria256", NULL
+};
+
+int clu_opt_key_cipher(void* ctx, const char* name, const char* value)
+{
+	clu_key_cipher* c = ctx;
+	const char* n = name + 1;
+	char upper[64];
+	const mbedtls_cipher_info_t* info = NULL;
+	(void)value;
+
+	if(c->opt != NULL)
+	{
+		fprintf(stderr, "%s: Multiple cipher or unknown options: %s and %s\n", c->prog, c->opt, name);
+		return 1;
+	}
+	for(size_t i = 0; i < N_KEY_CIPHERS; i++)
+	{
+		if(strcasecmp(n, key_ciphers[i].name) == 0 || strcasecmp(n, key_ciphers[i].alias) == 0)
+		{
+			c->opt = name;
+			c->type = key_ciphers[i].type;
+			return 0;
+		}
+	}
+	if(strlen(n) < sizeof(upper))
+	{
+		snprintf(upper, sizeof(upper), "%s", n);
+		clu_str_upper(upper);
+		info = mbedtls_cipher_info_from_string(upper);
+	}
+	if((info != NULL && (mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_GCM ||
+		mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_CCM || mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_CHACHAPOLY)) ||
+		strcasestr(n, "-gcm") != NULL || strcasestr(n, "-ccm") != NULL || strcasestr(n, "-ocb") != NULL ||
+		strcasestr(n, "-siv") != NULL || strcasestr(n, "poly1305") != NULL)
+	{
+		fprintf(stderr, "%s: AEAD ciphers not supported\n", c->prog);
+		return 1;
+	}
+	int known = (info != NULL);
+	for(size_t i = 0; !known && other_ciphers[i] != NULL; i++)
+	{
+		known = (strcasecmp(n, other_ciphers[i]) == 0);
+	}
+	if(known)
+	{
+		fprintf(stderr, "%s: Cipher %s is not supported for a private key: use aes128, aes192, aes256 or des3\n", c->prog, n);
+		return 1;
+	}
+	fprintf(stderr, "%s: Unknown option or cipher: %s\n", c->prog, n);
+	return 1;
+}
+
+#define CLU_PBKDF2_ITER	2048
+#define CLU_PBKDF2_SALT	16
+
+#define CLU_ASN1_CHK(f) do { if((ret = (f)) < 0) goto exit; len += (size_t)ret; } while(0)
+
+int clu_pk_write_pkcs8_enc_der(const mbedtls_pk_context* key, mbedtls_cipher_type_t cipher, const char* pass,
+	clu_rng* rng, unsigned char* buf, size_t size)
+{
+	const mbedtls_cipher_info_t* info = mbedtls_cipher_info_from_type(cipher);
+	unsigned char* plain_buf = xmalloc(size);
+	unsigned char* enc = xmalloc(size);
+	unsigned char salt[CLU_PBKDF2_SALT];
+	unsigned char iv[16];
+	unsigned char dk[32];
+	mbedtls_cipher_context_t ctx;
+	unsigned char* p = buf + size;
+	size_t key_len, iv_len, enc_len = 0, len = 0, kdf_len, enc_alg_len;
+	const char* oid = NULL;
+	size_t oid_len = 0;
+	int plain_len = 0;
+	int ret;
+
+	mbedtls_cipher_init(&ctx);
+	for(size_t i = 0; i < N_KEY_CIPHERS; i++)
+	{
+		if(key_ciphers[i].type == cipher)
+		{
+			oid = key_ciphers[i].oid;
+			oid_len = key_ciphers[i].oid_len;
+		}
+	}
+	if(info == NULL || oid == NULL)
+	{
+		ret = MBEDTLS_ERR_CIPHER_FEATURE_UNAVAILABLE;
+		goto exit;
+	}
+	key_len = mbedtls_cipher_info_get_key_bitlen(info) / 8;
+	iv_len = mbedtls_cipher_info_get_iv_size(info);
+	if(key_len > sizeof(dk) || iv_len > sizeof(iv) || size < 64)
+	{
+		ret = MBEDTLS_ERR_CIPHER_BAD_INPUT_DATA;
+		goto exit;
+	}
+
+	/* The plain PKCS#8, encrypted as openssl 3: PBES2, PBKDF2 with hmacWithSHA256 */
+	if((plain_len = clu_pk_write_pkcs8_der(key, plain_buf, size - 32)) < 0)
+	{
+		ret = plain_len;
+		goto exit;
+	}
+	if((ret = mbedtls_ctr_drbg_random(&rng->ctr_drbg, salt, sizeof(salt))) != 0 ||
+		(ret = mbedtls_ctr_drbg_random(&rng->ctr_drbg, iv, iv_len)) != 0 ||
+		(ret = mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const unsigned char*)pass, strlen(pass),
+			salt, sizeof(salt), CLU_PBKDF2_ITER, (uint32_t)key_len, dk)) != 0 ||
+		(ret = mbedtls_cipher_setup(&ctx, info)) != 0 ||
+		(ret = mbedtls_cipher_setkey(&ctx, dk, (int)(key_len * 8), MBEDTLS_ENCRYPT)) != 0 ||
+		(ret = mbedtls_cipher_set_padding_mode(&ctx, MBEDTLS_PADDING_PKCS7)) != 0 ||
+		(ret = mbedtls_cipher_crypt(&ctx, iv, iv_len, plain_buf + (size - 32) - plain_len, (size_t)plain_len, enc, &enc_len)) != 0)
+	{
+		goto exit;
+	}
+
+	/* EncryptedPrivateKeyInfo, written backwards */
+	CLU_ASN1_CHK(mbedtls_asn1_write_octet_string(&p, buf, enc, enc_len));
+	/* encryptionScheme */
+	enc_alg_len = len;
+	CLU_ASN1_CHK(mbedtls_asn1_write_octet_string(&p, buf, iv, iv_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_oid(&p, buf, oid, oid_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len - enc_alg_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	/* keyDerivationFunc */
+	kdf_len = len;
+	CLU_ASN1_CHK(mbedtls_asn1_write_algorithm_identifier(&p, buf, MBEDTLS_OID_HMAC_SHA256, MBEDTLS_OID_SIZE(MBEDTLS_OID_HMAC_SHA256), 0));
+	CLU_ASN1_CHK(mbedtls_asn1_write_int(&p, buf, CLU_PBKDF2_ITER));
+	CLU_ASN1_CHK(mbedtls_asn1_write_octet_string(&p, buf, salt, sizeof(salt)));
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len - kdf_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	CLU_ASN1_CHK(mbedtls_asn1_write_oid(&p, buf, MBEDTLS_OID_PKCS5_PBKDF2, MBEDTLS_OID_SIZE(MBEDTLS_OID_PKCS5_PBKDF2)));
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len - kdf_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	/* PBES2-params, then the algorithm */
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len - enc_alg_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	CLU_ASN1_CHK(mbedtls_asn1_write_oid(&p, buf, MBEDTLS_OID_PKCS5_PBES2, MBEDTLS_OID_SIZE(MBEDTLS_OID_PKCS5_PBES2)));
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len - enc_alg_len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	CLU_ASN1_CHK(mbedtls_asn1_write_len(&p, buf, len));
+	CLU_ASN1_CHK(mbedtls_asn1_write_tag(&p, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	ret = (int)len;
+
+exit:
+	mbedtls_platform_zeroize(plain_buf, size);
+	mbedtls_platform_zeroize(dk, sizeof(dk));
+	mbedtls_cipher_free(&ctx);
+	free(plain_buf);
+	free(enc);
+	return ret;
+}
+
+int clu_der_pkcs8_enc(void* obj, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	const clu_pk_enc* e = obj;
+	return clu_pk_write_pkcs8_enc_der(e->key, e->cipher, e->pass, rng, buf, size);
 }

@@ -32,6 +32,7 @@
 #include "mbedtls/error.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
+#include "mbedtls/cipher.h"
 
 #define MBEDTLSCLU_NONE		-1
 #define MBEDTLSCLU_EMERG	0
@@ -170,6 +171,32 @@ int clu_crt_der(void* crt, unsigned char* buf, size_t size, clu_rng* rng);
 int clu_pk_write_pkcs8_der(const mbedtls_pk_context* key, unsigned char* buf, size_t size);
 
 /*
+ * A private key's encrypted PKCS#8 DER (ENCRYPTED PRIVATE KEY), as openssl 3
+ * writes it: PBES2, PBKDF2 (hmacWithSHA256, 2048 rounds, 16-byte salt) and
+ * cipher, from clu_opt_key_cipher. At the end of buf; the length or a
+ * negative error. rng must be seeded
+ */
+int clu_pk_write_pkcs8_enc_der(const mbedtls_pk_context* key, mbedtls_cipher_type_t cipher, const char* pass,
+	clu_rng* rng, unsigned char* buf, size_t size);
+
+/* clu_der_fn for clu_pk_write_pkcs8_enc_der; obj is a clu_pk_enc */
+typedef struct clu_pk_enc {
+	const mbedtls_pk_context* key;
+	mbedtls_cipher_type_t cipher;
+	const char* pass;
+} clu_pk_enc;
+int clu_der_pkcs8_enc(void* obj, unsigned char* buf, size_t size, clu_rng* rng);
+
+/* A cipher option for writing a private key, as openssl's -aes256 */
+typedef struct clu_key_cipher {
+	const char* prog;				/* for messages */
+	const char* opt;				/* out: the option given, or NULL */
+	mbedtls_cipher_type_t type;		/* out */
+} clu_key_cipher;
+/* clu_opts.unknown handler taking a key cipher option; ctx is a clu_key_cipher. Logs openssl's errors */
+int clu_opt_key_cipher(void* ctx, const char* name, const char* value);
+
+/*
  * Command-line options. Each utility describes its options in a clu_opt
  * table terminated by { NULL }. -help is handled by clu_parse_opts itself.
  */
@@ -193,7 +220,7 @@ typedef struct clu_opt {
 typedef struct clu_opts {
 	const char* prog;		/* utility name, for messages */
 	const clu_opt* opts;
-	clu_opt_fn unknown;		/* optional: offered unrecognised "-x" options, ctx = unknown_ctx */
+	clu_opt_fn unknown;		/* optional: offered unrecognised "-x" options, ctx = unknown_ctx; >0 = refused, already logged */
 	void* unknown_ctx;
 	const char** pos;		/* positional (non "-x") arguments are stored here */
 	int max_pos;

@@ -31,7 +31,8 @@ mbedtls-clu pkey [options]
 | `-pubcheck` | | Check the public key alone |
 | `-ec_conv_form` | `uncompressed` | Accepted; `compressed` and `hybrid` are refused |
 | `-ec_param_enc` | `named_curve` | Accepted; `explicit` is refused |
-| `-passout` | `val` | Ignored without a cipher, with OpenSSL's warning |
+| `-passout` | `val` | Pass phrase for the encrypted key (`pass:`, `file:` or `env:`). Ignored without a cipher, with OpenSSL's warning |
+| `-<cipher>` | | Encrypt the PEM key as OpenSSL 3 does (`ENCRYPTED PRIVATE KEY`: PBES2, PBKDF2 with hmacWithSHA256): `-aes128`, `-aes192`, `-aes256`, `-des3`, or the long names, any case. OpenSSL's errors for DER output, AEAD ciphers and two cipher options (`pkey/02`). EasyRSA's `set-pass` uses it (`easyrsa/07`) |
 
 OpenSSL's messages and warnings are kept: `Could not find private key of key
 from <file>`, `Error: Text output cannot be combined with DER output`,
@@ -53,9 +54,14 @@ mbedtls-clu pkey -in server.key -check -noout
 Full details in
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md).
 
-- Writing an encrypted key (a cipher option such as `-aes256`, with
-  `-passout`) is refused with an error.
-- No pass phrase prompt: an encrypted key needs `-passin`.
+- An encrypted key in the traditional form (a cipher with `-traditional`,
+  OpenSSL's `Proc-Type: 4,ENCRYPTED` PEM) is refused with an error.
+- Only AES-CBC and DES-EDE3-CBC for encrypted keys, the ciphers mbedtls can
+  read back; OpenSSL also takes Camellia, ARIA, ECB/CFB modes, ...
+- No pass phrase prompt: an encrypted key needs `-passin`, and a cipher
+  `-passout`.
+- A key encrypted with an empty pass phrase is written as OpenSSL does, but
+  can't be read back: mbedtls refuses an empty password.
 - RSA and EC keys only.
 - `-ec_conv_form compressed`/`hybrid` and `-ec_param_enc explicit` are
   refused: mbedtls writes uncompressed points and named curves only.

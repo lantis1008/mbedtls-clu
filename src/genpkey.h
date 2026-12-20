@@ -31,8 +31,10 @@ int genpkey_main(int argc, char** argv, int argi);
 /* Generate an RSA (rsa_bits) or EC (curve) key into an initialised key. Logs errors */
 int genpkey_generate(mbedtls_pk_context* key, mbedtls_pk_type_t algo, int rsa_bits,
                      mbedtls_ecp_group_id curve, clu_rng* rng);
-/* Write a private key as openssl 3 (PEM PKCS#8 or traditional DER, then any text) to output_file, or stdout if NULL */
-int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file);
+/* Write a private key as openssl 3 (PEM PKCS#8, encrypted with cipher and pass unless MBEDTLS_CIPHER_NONE, or
+ * traditional DER, then any text) to output_file, or stdout if NULL. rng must be seeded to encrypt */
+int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file,
+                      mbedtls_cipher_type_t cipher, const char* pass, clu_rng* rng);
 /* Write the public key in format to path ("-" for stdout). Logs openssl's errors */
 int genpkey_write_pubkey(mbedtls_pk_context* key, int format, const char* path);
 

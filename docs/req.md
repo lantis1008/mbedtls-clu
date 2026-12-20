@@ -28,8 +28,10 @@ mbedtls-clu req [options]
 | `-subj` | `val` | Set/override the subject — mbedtls native `type=value,type=value` form, or OpenSSL `/type=value/type=value` slash form (auto-detected) |
 | `-key` | `val` | Existing private key file to sign with |
 | `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), or `ec:<paramfile>` (an [`ecparam`](ecparam.md) file, PEM only as OpenSSL, named curve only; OpenSSL's `Cannot open`/`Error reading parameter file` errors) |
-| `-keyout` | `outfile` | File to write the newly-generated private key to (required with `-newkey`), as PKCS#8 (`PRIVATE KEY`), as OpenSSL 3 |
-| `-passin` | `val` | Private key password source (parsed, plumbed through to key parsing) |
+| `-keyout` | `outfile` | Where the new key goes, as PKCS#8, as OpenSSL 3: else the config's `default_keyfile`, else stdout ahead of the request |
+| `-passout` | `val` | The new key's pass phrase (`pass:`, `file:` or `env:`); else the config's `output_password`. As OpenSSL, the key is encrypted (`ENCRYPTED PRIVATE KEY`, AES-256-CBC) unless `-nodes` or the config says `encrypt_key = no`. There is no prompt: without a pass phrase, an encrypted key is an error |
+| `-nodes`, `-noenc` | | Don't encrypt the new key |
+| `-passin` | `val` | The `-key` pass phrase (`pass:`, `file:` or `env:`); else the config's `input_password` |
 | `-out` | `outfile` | Output file |
 | `-outform` | `PEM\|DER` | Output format |
 | `-text` | | Print the request or certificate as OpenSSL does, into the output ahead of `-subject` and the PEM/DER |
@@ -38,14 +40,15 @@ mbedtls-clu req [options]
 | `-subject` | | Print `subject=<name>` to the output (`-out` or stdout), ahead of the request or certificate, as OpenSSL does. Works with `-in`, new requests and `-x509` |
 | `-nameopt` | `val` | How `-subject` prints the name, with OpenSSL's options and output: presets `oneline`, `multiline`, `RFC2253`, `compat`, `ca_default`, and modifiers such as `utf8`, `sep_multiline`, `lname`, `dn_rev`, `esc_msb`, `-esc_msb`. Repeated options build on each other. Without it, OpenSSL's default (`C=GB, O=Org, CN=x`) |
 | `-<digest>` | | Digest to sign with, e.g. `-sha256`, `-sha1`, `-sha384` (OpenSSL-style bare flag, not `-md <name>`) |
-| `-batch`, `-utf8`, `-nodes`, `-noenc` | | Accepted, silently ignored — see notes |
+| `-batch`, `-utf8` | | Accepted, silently ignored — see notes |
 
 ## Behavior notes
 
-- **`-batch`/`-utf8`/`-nodes`/`-noenc` are no-ops.** mbedtls-clu never runs
-  interactively (batch is always on), always reads subject text as UTF-8
-  (as `-utf8` asks), and never encrypts private keys — these flags exist
-  purely so OpenSSL-style invocations don't fail to parse.
+- **`-batch`/`-utf8` are no-ops.** mbedtls-clu never runs interactively
+  (batch is always on) and always reads subject text as UTF-8 (as `-utf8`
+  asks).
+- **`-newkey` encrypts the key unless `-nodes`/`-noenc`**, as OpenSSL. With
+  no prompt, `-passout` (or `output_password`) is needed otherwise.
 - **`-key` and `-newkey` are mutually exclusive**; supplying both is a
   usage error.
 - **Digest selection**: pass `-<digest-name>` directly (e.g. `-sha256`),
@@ -98,11 +101,11 @@ mbedtls-clu req -x509 -new -sha256 -key key.pem -days 365 \
     -subj "/C=GB/O=Example Org/CN=host.example.com" -out cert.pem
 ```
 
-Self-signed certificate, generating a new RSA key in the same step
-(**requires `-config` with `default_keyfile` set — see gap below**):
+Self-signed certificate, generating a new RSA key in the same step,
+unencrypted (or give `-passout` instead of `-nodes`):
 
 ```sh
-mbedtls-clu req -config req.cnf -x509 -new -newkey rsa:2048 \
+mbedtls-clu req -config req.cnf -x509 -new -newkey rsa:2048 -nodes \
     -keyout key.pem -out cert.pem -sha256 \
     -subj "/C=GB/O=Example Org/CN=host.example.com"
 ```

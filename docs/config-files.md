@@ -48,7 +48,10 @@ x509_extensions     = v3_ext                  # the certificate's extensions sec
 req_extensions      = v3_req                  # the request's extensions section
 default_md           = sha256                 # digest, if no -<digest> flag given on the CLI
 default_bits          = 2048                  # -newkey rsa with no size
-default_keyfile        = key.pem              # (parsed; see req.md for current effect)
+default_keyfile        = key.pem              # the key: -key's default, or where -newkey writes without -keyout
+encrypt_key            = no                   # -newkey: don't encrypt the key (as -nodes); encrypt_rsa_key too
+output_password        = secret               # -newkey: the new key's pass phrase, if no -passout
+input_password         = secret               # -key: its pass phrase, if no -passin
 ```
 
 ### DN section (named by `distinguished_name`)

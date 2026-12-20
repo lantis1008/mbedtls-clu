@@ -48,7 +48,7 @@ assert_contains "$LAST_STDERR" "^Error writing to outpubkey: 'nodir/pub.pem'. Er
 assert_contains k2.pem "BEGIN PRIVATE KEY" "the private key should still be written"
 
 # req -keyout writes PKCS#8 too
-run_clu req -new -newkey rsa:1024 -keyout rk.pem -subj /CN=x -sha256 -out r.csr -config "$FIXTURES/conf/req.cnf"
+run_clu req -new -newkey rsa:1024 -nodes -keyout rk.pem -subj /CN=x -sha256 -out r.csr -config "$FIXTURES/conf/req.cnf"
 assert_exit_zero "$LAST_EXIT" "req -newkey should work"
 openssl_out pkey -in rk.pem > want.rk
 assert_files_equal rk.pem want.rk "req -keyout should be what openssl writes"

@@ -74,6 +74,8 @@
     "    -passin val			Private key pass phrase source (pass:, file: or env:)\n"															\
     "    -newkey val			Generate a new key: rsa[:<nbits>] or ec:<paramfile>\n"								\
     "    -keyout outfile		File to write private key to\n"																			\
+    "    -passout val		New key pass phrase source (pass:, file: or env:); the key is AES-256 encrypted\n"																			\
+    "    -nodes, -noenc		Don't encrypt the new key\n"																			\
 	"\n\n Output options:\n"																											\
 	"    -out outfile			Output file (default: stdout)\n"																							\
 	"    -outform PEM|DER		Output format (DER or PEM)\n"																			\
@@ -515,7 +517,7 @@ static int req_digest(const char* name, mbedtls_md_type_t* md_alg)
  * -newkey rsa[:bits] or ec:<paramfile>: generate the key, write it to keyout
  * and leave it in key. Without bits RSA uses default_bits, else 2048
  */
-static int req_newkey(const char* spec, const char* default_bits, const char* keyout,
+static int req_newkey(const char* spec, const char* default_bits, const char* keyout, int encrypt, const char* pass,
                       mbedtls_pk_context* key, clu_rng* rng)
 {
 	const char* colon = strchr(spec, ':');
@@ -561,7 +563,14 @@ static int req_newkey(const char* spec, const char* default_bits, const char* ke
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: Unsupported -newkey value: %s (use rsa[:bits] or ec:paramfile)\n", spec);
 		return -1;
 	}
-	return genpkey_write_key(key, 0, FORMAT_PEM, keyout);
+	/* As openssl: AES-256-CBC unless -nodes; its pass phrase is asked for here, after generating */
+	if(encrypt && pass == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: The new key is encrypted, as openssl's: give its pass phrase with -passout, "
+			"or use -nodes/-noenc (there is no prompt)\n");
+		return -1;
+	}
+	return genpkey_write_key(key, 0, FORMAT_PEM, keyout, (encrypt ? MBEDTLS_CIPHER_AES_256_CBC : MBEDTLS_CIPHER_NONE), pass, rng);
 }
 
 /* -x509: a self-signed certificate for subject and key */
@@ -698,11 +707,15 @@ int req_main(int argc, char** argv, int argi)
 	// Accepted for openssl compatibility: -batch and no key encryption are
 	// already the behaviour, and -utf8 is not supported
 	int ignored = 0;
+	int nodes = 0;
+	const char* passout_src = NULL;
+	char* key_passout = NULL;
 	const clu_opt opts[] = {
 		{ "-batch",      CLU_OPT_FLAG,   &ignored,        1, NULL },
 		{ "-utf8",       CLU_OPT_FLAG,   &ignored,        1, NULL },
-		{ "-nodes",      CLU_OPT_FLAG,   &ignored,        1, NULL },
-		{ "-noenc",      CLU_OPT_FLAG,   &ignored,        1, NULL },
+		{ "-nodes",      CLU_OPT_FLAG,   &nodes,          1, NULL },
+		{ "-noenc",      CLU_OPT_FLAG,   &nodes,          1, NULL },
+		{ "-passout",    CLU_OPT_STR,    &passout_src,    0, NULL },
 		{ "-new",        CLU_OPT_FLAG,   &newreq,         1, NULL },
 		{ "-in",         CLU_OPT_STR,    &csr_infile,     0, NULL },
 		{ "-x509",       CLU_OPT_FLAG,   &reqtype,        REQ_TYPE_CRT, NULL },
@@ -859,10 +872,35 @@ int req_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey and -noout cannot be used together\n");
 		goto exit;
 	}
-	if(newkey_optsin != NULL && newkey_outfile == NULL)
+	if(newkey_optsin != NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: -newkey needs -keyout\n");
-		goto exit;
+		/* As openssl: the key goes to -keyout, else default_keyfile, else stdout */
+		const char* encrypt = clu_conf_get(conf, "req", "encrypt_rsa_key");
+		if(encrypt == NULL)
+		{
+			encrypt = clu_conf_get(conf, "req", "encrypt_key");
+		}
+		if(newkey_outfile == NULL)
+		{
+			newkey_outfile = clu_conf_get(conf, "req", "default_keyfile");
+		}
+		nodes |= (encrypt != NULL && strcmp(encrypt, "no") == 0);
+	}
+	/* -passout, else the config's output_password (the pass phrase itself) */
+	if(passout_src != NULL)
+	{
+		if((key_passout = clu_passphrase_read(passout_src)) == NULL)
+		{
+			goto exit;
+		}
+	}
+	else if(clu_conf_get(conf, "req", "output_password") != NULL)
+	{
+		key_passout = xstrdup(clu_conf_get(conf, "req", "output_password"));
+	}
+	if(key_passin == NULL && clu_conf_get(conf, "req", "input_password") != NULL)
+	{
+		key_passin = xstrdup(clu_conf_get(conf, "req", "input_password"));
 	}
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"subject: %s, keyfile: %s, digest: %s\n", subject_name, key_filein, md_alg_in);
 
@@ -875,7 +913,8 @@ int req_main(int argc, char** argv, int argi)
 	}
 	if(newkey_optsin != NULL)
 	{
-		if(req_newkey(newkey_optsin, clu_conf_get(conf, "req", "default_bits"), newkey_outfile, &key, &rng) != 0)
+		if(req_newkey(newkey_optsin, clu_conf_get(conf, "req", "default_bits"), newkey_outfile,
+			!nodes, key_passout, &key, &rng) != 0)
 		{
 			goto exit;
 		}
@@ -951,6 +990,7 @@ exit:
 	mbedtls_pk_free(&key);
 	clu_rng_free(&rng);
 	clu_passphrase_free(key_passin);
+	clu_passphrase_free(key_passout);
 	free(subject_name);
 	clu_conf_free(conf);
 	clu_conf_free(addext_conf);

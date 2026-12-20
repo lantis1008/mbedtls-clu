@@ -17,10 +17,16 @@ place to record the next one found.
 
 ## Intentional gaps / design differences (not bugs — tests are written around these)
 
-- **Private keys can't be written encrypted.** Encrypted keys are read
-  (`pkey -passin`, `ca -passin`), but `genpkey -pass` and cipher flags, and
-  `pkey`'s cipher options and `-passout`, are rejected with an error;
-  `req -keyout` has no equivalent either.
+- **Encrypted private keys: AES-CBC and DES-EDE3-CBC only, PKCS#8 only,
+  and no prompt.** `genpkey`, `req -newkey` and `pkey` write openssl 3's
+  `ENCRYPTED PRIVATE KEY` (`pkey/02`), but only with the ciphers mbedtls can
+  read back (`-aes128`/`-aes192`/`-aes256`/`-des3` and their long names);
+  Camellia, ARIA, single DES and the non-CBC modes are refused. `pkey
+  -traditional` with a cipher (openssl's `Proc-Type: 4,ENCRYPTED` PEM) is
+  refused. Where openssl would prompt for a pass phrase we fail with an
+  error, so `req -newkey` without `-nodes` needs `-passout` or
+  `output_password`. A key encrypted with an empty pass phrase can't be read
+  back (mbedtls refuses an empty password), though openssl reads it.
 - **`ca -crl_hold`, `-crl_compromise` and `-crl_CA_compromise` are not
   supported** (`-crl_reason` is, `ca/23`).
 - **`genpkey` only supports `rsa` and `ec`** (no dsa/ed25519/dh key types).
