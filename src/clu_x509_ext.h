@@ -47,6 +47,7 @@ typedef struct clu_ext_source {
  * mbedtls error code
  */
 int clu_csr_parse_file(mbedtls_x509_csr* csr, const char* path);
+int clu_csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t len);
 
 /* copy_extensions value to CLU_EXT_COPY_* (NULL is none). Logs and returns -1 if invalid */
 int clu_ext_copy_parse(const char* value, int* copy);

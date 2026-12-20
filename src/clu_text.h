@@ -21,6 +21,7 @@
 
 #include <stdio.h>
 #include "mbedtls/x509_crt.h"
+#include "mbedtls/x509_csr.h"
 #include "clu_name.h"
 
 /* -certopt flags, openssl's X509_FLAG_* and X509V3_EXT_* values */
@@ -46,6 +47,9 @@ int clu_opt_certopt(void* ctx, const char* name, const char* value);
 
 /* Print crt as openssl's X509_print_ex, names per opt, sections per certopt flags. Returns 0, or -1 if out failed */
 int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt* opt, unsigned long certopt);
+
+/* Print a request as openssl's X509_REQ_print_ex, with the same flags (-reqopt). Returns 0, or -1 if out failed */
+int clu_csr_print_text(FILE* out, const mbedtls_x509_csr* csr, const clu_nameopt* opt, unsigned long reqopt);
 
 /* A time as openssl's ASN1_TIME_print_ex: "Jan  2 03:04:05 2027 GMT", or "2027-01-02 03:04:05Z" if iso */
 void clu_time_text(char* buf, size_t size, const mbedtls_x509_time* t, int iso);

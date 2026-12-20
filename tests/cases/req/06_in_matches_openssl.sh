@@ -25,8 +25,9 @@ run_clu req -in "$csr" -noout
 assert_exit_zero "$LAST_EXIT" "req -in -noout should exit 0"
 [ -s "$LAST_STDOUT" ] && fail "req -in -noout should write nothing"
 
+# (req/31 compares the text with openssl's)
 run_clu req -in "$csr" -noout -text
-assert_contains "$LAST_STDOUT" "subject name" "-text should print the request"
+assert_contains "$LAST_STDOUT" "Certificate Request:" "-text should print the request"
 
 run_clu req -in "$csr" -x509 -key "$FIXTURES/keys/rsa2048.key.pem" -out cert.pem
 assert_exit_nonzero "$LAST_EXIT" "-x509 with -in is not supported"

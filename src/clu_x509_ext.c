@@ -1052,7 +1052,7 @@ static int accept_ext(void* ctx, const mbedtls_x509_csr* csr, const mbedtls_x509
 }
 
 /* Parse a copy with no critical flags, then put the request's own bytes back (they are the same length) */
-static int csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t len)
+int clu_csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t len)
 {
 	unsigned char* copy;
 	unsigned char* p;
@@ -1105,13 +1105,13 @@ int clu_csr_parse_file(mbedtls_x509_csr* csr, const char* path)
 		if(ret == 0)
 		{
 			const unsigned char* der = mbedtls_pem_get_buffer(&pem, &len);
-			ret = csr_parse_der(csr, der, len);
+			ret = clu_csr_parse_der(csr, der, len);
 		}
 		mbedtls_pem_free(&pem);
 	}
 	else
 	{
-		ret = csr_parse_der(csr, (const unsigned char*)data, len);
+		ret = clu_csr_parse_der(csr, (const unsigned char*)data, len);
 	}
 	free(data);
 	return ret;

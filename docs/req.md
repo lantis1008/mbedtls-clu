@@ -16,7 +16,8 @@ mbedtls-clu req [options]
 |---|---|---|
 | `-help` | | Display usage summary |
 | `-config` | `infile` | Config file path (see [config-files.md](config-files.md)); command-line flags override config values |
-| `-in` | `infile` | Read an existing CSR and write it to `-out` (or stdout) in `-outform`, unless `-noout`; `-text` prints a summary. Needs no key, digest or subject |
+| `-in` | `infile` | Read an existing CSR and write it to `-out` (or stdout) in `-outform`, unless `-noout`. Needs no key, digest or subject |
+| `-inform` | `PEM\|DER` | Accepted; `-in`'s format is detected |
 | `-new` | | New request (accepted; effectively always implied — see notes) |
 | `-x509` | | Output a self-signed X.509 certificate (v3 by default) instead of a CSR |
 | `-x509v1` | | Output a v1-format certificate; implies `-x509` |
@@ -31,7 +32,8 @@ mbedtls-clu req [options]
 | `-passin` | `val` | Private key password source (parsed, plumbed through to key parsing) |
 | `-out` | `outfile` | Output file |
 | `-outform` | `PEM\|DER` | Output format |
-| `-text` | | Print the request/certificate in text form |
+| `-text` | | Print the request or certificate as OpenSSL does, into the output ahead of `-subject` and the PEM/DER |
+| `-reqopt` | `val` | Which parts `-text` prints: OpenSSL's `-certopt` names, such as `no_pubkey,no_sigdump` or `ca_default` (not `ext_parse`) |
 | `-noout` | | Suppress writing `-out` |
 | `-subject` | | Print `subject=<name>` to the output (`-out` or stdout), ahead of the request or certificate, as OpenSSL does. Works with `-in`, new requests and `-x509` |
 | `-nameopt` | `val` | How `-subject` prints the name, with OpenSSL's options and output: presets `oneline`, `multiline`, `RFC2253`, `compat`, `ca_default`, and modifiers such as `utf8`, `sep_multiline`, `lname`, `dn_rev`, `esc_msb`, `-esc_msb`. Repeated options build on each other. Without it, OpenSSL's default (`C=GB, O=Org, CN=x`) |
@@ -71,7 +73,7 @@ attribute (`req/28`).
   `-outform`.
 - **`-x509` mode**: writes a self-signed certificate to `-out` instead.
 - **`-in` mode**: writes the CSR back out (to `-out` or stdout, in
-  `-outform`) unless `-noout`; `-text` also prints its summary.
+  `-outform`) unless `-noout`; `-text` prints it first, as OpenSSL does.
 
 ## Examples
 

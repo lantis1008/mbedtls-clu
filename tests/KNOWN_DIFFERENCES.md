@@ -102,12 +102,11 @@ place to record the next one found.
   text; `dhparam`: text then parameters; `crl`: fields then CRL). But when
   `-out` is given, OpenSSL writes the `-text` output into that file too,
   while mbedtls-clu prints it to stdout and writes only the key or
-  parameters to the file. The text printers write straight to stdout, so
+  parameters to the file. (`req` and `x509` write it into the file, as OpenSSL.) The text printers write straight to stdout, so
   matching this needs them to take an output stream.
 - **`req -in <csr> -x509` is not supported.** `-in` writes the request
   back out as openssl does (`req/06`), but turning it into a self-signed
-  certificate is refused with an error; use `ca` instead. `-text` prints
-  mbedtls's summary, not openssl's layout.
+  certificate is refused with an error; use `ca` instead.
 - **Some `subjectAltName` forms are refused**: `email:copy`/`email:move`
   (copy the subject's email address), `dirName:` and `otherName:`. They
   fail with an "unsupported" error rather than being written differently
@@ -141,12 +140,11 @@ place to record the next one found.
   header are the same), and expects it that way when decrypting with `-S`.
 - **`x509 -inform` isn't enforced**: PEM and DER are both read whatever it
   says, where OpenSSL refuses the other format.
-- **`x509 -certopt ext_parse` is refused.** OpenSSL prints an ASN.1 parse
+- **`x509 -certopt ext_parse` (and `req -reqopt ext_parse`) is refused.** OpenSSL prints an ASN.1 parse
   of each extension it can't decode; `ext_default`, `ext_error` and
   `ext_dump` match OpenSSL.
 - **EasyRSA commands needing utilities we don't have:** `update-db`
-  (`ca -updatedb`), `export-p12` (`pkcs12`), `verify-cert` (`verify`) and
-  `show-req` (`req -reqopt`, with `req -text` in OpenSSL's layout) fail.
+  (`ca -updatedb`), `export-p12` (`pkcs12`) and `verify-cert` (`verify`) fail.
   Gargoyle uses none of them. `easyrsa/03` covers the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.
@@ -158,5 +156,6 @@ place to record the next one found.
   copies any type.
 - **`ca` doesn't check the request's signature.** OpenSSL refuses a request
   whose signature doesn't verify.
-- **`req -text` and `crl -text` still use their own layouts**, not
-  OpenSSL's; tests assert their fields, not the text.
+- **`crl -text` still uses its own layout**, not OpenSSL's; tests assert
+  its fields, not the text.
+- **`req -inform` isn't enforced**: PEM and DER are both read, as with `x509`.

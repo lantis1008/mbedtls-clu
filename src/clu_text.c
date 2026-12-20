@@ -798,7 +798,7 @@ static int bit_names(vals* out, unsigned char* p, const unsigned char* end, cons
 	return (out->n == 0 ? -1 : 0);
 }
 
-/* Decodes the extensions openssl decodes; -1 falls back to its raw print */
+/* Decodes the extensions openssl decodes: 0 if printed, 2 if known but empty (openssl prints its bytes), else unsupported */
 static int decode_ext(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, const unsigned char* end, int indent)
 {
 	static const char* const key_usages[] = {
@@ -915,6 +915,11 @@ static int decode_ext(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, co
 				free(m);
 				vals_add(&out, &item);
 			}
+			/* openssl's decoder gives no list for an empty AKI, so its bytes are printed instead */
+			if(ret == 0 && out.n == 0)
+			{
+				ret = 2;
+			}
 		}
 	}
 	else if(MBEDTLS_OID_CMP(OID_CE("\x0F"), oid) == 0)
@@ -1026,20 +1031,11 @@ static void raw_print(tbuf* b, const unsigned char* p, size_t n)
 }
 
 /* openssl's X509V3_extensions_print */
-static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext, unsigned long certopt)
+/* The Extensions SEQUENCE's contents p..end: names at indent, values 4 further */
+static void print_ext_list(tbuf* b, unsigned char* p, const unsigned char* end, unsigned long certopt, int indent)
 {
-	unsigned char* p = v3_ext->p;
-	const unsigned char* end;
 	size_t len;
 
-	if(p == NULL || v3_ext->len == 0 ||
-		mbedtls_asn1_get_tag(&p, v3_ext->p + v3_ext->len, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
-		len == 0)
-	{
-		return;
-	}
-	end = p + len;
-	tb_printf(b, "        X509v3 extensions:\n");
 	while(p < end)
 	{
 		unsigned char* ext_end;
@@ -1068,22 +1064,23 @@ static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext, unsigned l
 			return;
 		}
 
-		tb_printf(b, "            ");
+		tb_indent(b, indent);
 		tb_oid(b, ext_names, oid.p, oid.len);
 		tb_printf(b, ": %s\n", (critical ? "critical" : ""));
-		switch(decode_ext(&decoded, &oid, p, p + len, 16) == 0 ? -1 : (int)(certopt & CLU_CERTOPT_EXT_MASK))
+		int how = decode_ext(&decoded, &oid, p, p + len, indent + 4);
+		switch(how == 0 ? -1 : (how == 2 ? 0 : (int)(certopt & CLU_CERTOPT_EXT_MASK)))
 		{
 			case -1:
 				tb_put(b, decoded.s, decoded.len);
 				break;
 			case CLU_CERTOPT_EXT_ERROR:
-				tb_printf(b, "%16s%s", "", (oid_name(ext_names, oid.p, oid.len) != NULL ? "<Parse Error>" : "<Not Supported>"));
+				tb_printf(b, "%*s%s", indent + 4, "", (oid_name(ext_names, oid.p, oid.len) != NULL ? "<Parse Error>" : "<Not Supported>"));
 				break;
 			case CLU_CERTOPT_EXT_DUMP:
-				dump_indent(b, p, len, 16);
+				dump_indent(b, p, len, indent + 4);
 				break;
 			default:
-				tb_indent(b, 16);
+				tb_indent(b, indent + 4);
 				raw_print(b, p, len);
 				break;
 		}
@@ -1091,6 +1088,21 @@ static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext, unsigned l
 		tb_put(b, "\n", 1);
 		p = ext_end;
 	}
+}
+
+static void print_extensions(tbuf* b, const mbedtls_x509_buf* v3_ext, unsigned long certopt)
+{
+	unsigned char* p = v3_ext->p;
+	size_t len;
+
+	if(p == NULL || v3_ext->len == 0 ||
+		mbedtls_asn1_get_tag(&p, v3_ext->p + v3_ext->len, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
+		len == 0)
+	{
+		return;
+	}
+	tb_printf(b, "        X509v3 extensions:\n");
+	print_ext_list(b, p, p + len, certopt, 12);
 }
 
 static void print_sig_alg(tbuf* b, const mbedtls_x509_buf* sig_oid)
@@ -1236,6 +1248,182 @@ int clu_crt_print_text(FILE* out, const mbedtls_x509_crt* crt, const clu_nameopt
 	}
 
 	if(fwrite(b.s, 1, b.len, out) != b.len)
+	{
+		ret = -1;
+	}
+	free(b.s);
+	return ret;
+}
+
+static const named_oid attr_names[] = {
+	NOID(MBEDTLS_OID_PKCS9 "\x01", "emailAddress"),
+	NOID(MBEDTLS_OID_PKCS9 "\x02", "unstructuredName"),
+	NOID(MBEDTLS_OID_PKCS9 "\x07", "challengePassword"),
+	NOID(MBEDTLS_OID_PKCS9 "\x08", "unstructuredAddress"),
+	{ NULL, 0, NULL }
+};
+#define OID_MS_EXT_REQ	"\x2B\x06\x01\x04\x01\x82\x37\x02\x01\x0E"
+
+/* An attribute other than the extensions: each value of its SET, as openssl's X509_REQ_print_ex */
+static void print_attribute(tbuf* b, const mbedtls_asn1_buf* oid, unsigned char* p, const unsigned char* end)
+{
+	size_t len;
+	size_t start = b->len;
+	int pad;
+	int first = 1;
+
+	tb_indent(b, 12);
+	tb_oid(b, attr_names, oid->p, oid->len);
+	pad = 25 - (int)(b->len - start - 12);
+	if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET) != 0)
+	{
+		tb_put(b, "\n", 1);
+		return;
+	}
+	end = p + len;
+	while(p < end)
+	{
+		int tag = *p++;
+
+		if(mbedtls_asn1_get_len(&p, end, &len) != 0)
+		{
+			break;
+		}
+		/* Later values get 25 spaces from the start of the line, as openssl */
+		tb_indent(b, (first ? (pad > 0 ? pad : 0) : 25));
+		tb_put(b, ":", 1);
+		if(tag == MBEDTLS_ASN1_PRINTABLE_STRING || tag == MBEDTLS_ASN1_T61_STRING || tag == 0x12 /* NumericString */ ||
+			tag == MBEDTLS_ASN1_UTF8_STRING || tag == MBEDTLS_ASN1_IA5_STRING)
+		{
+			tb_put(b, (const char*)p, len);
+			tb_put(b, "\n", 1);
+		}
+		else
+		{
+			tb_printf(b, "unable to print attribute\n");
+		}
+		p += len;
+		first = 0;
+	}
+}
+
+int clu_csr_print_text(FILE* out, const mbedtls_x509_csr* csr, const clu_nameopt* opt, unsigned long reqopt)
+{
+	tbuf b = { 0 };
+	unsigned char* p = csr->cri.p;
+	const unsigned char* end = csr->cri.p + csr->cri.len;
+	unsigned char* attrs = NULL;
+	const unsigned char* attrs_end = NULL;
+	unsigned char* exts = NULL;
+	const unsigned char* exts_end = NULL;
+	mbedtls_x509_buf spki = { 0, 0, NULL };
+	size_t len;
+	int ret = 0;
+
+	/* CertificationRequestInfo: version, subject, subjectPKInfo, [0] attributes */
+	if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) == 0)
+	{
+		end = p + len;
+		if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_INTEGER) == 0 && (p += len, 1) &&
+			mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) == 0 && (p += len, 1))
+		{
+			spki.p = p;
+			if(mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) == 0)
+			{
+				p += len;
+				spki.len = (size_t)(p - spki.p);
+				if(p < end && mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED) == 0)
+				{
+					attrs = p;
+					attrs_end = p + len;
+				}
+			}
+		}
+	}
+
+	if(!(reqopt & CLU_CERTOPT_NO_HEADER))
+	{
+		tb_printf(&b, "Certificate Request:\n    Data:\n");
+	}
+	if(!(reqopt & CLU_CERTOPT_NO_VERSION))
+	{
+		if(csr->version == 1)
+		{
+			tb_printf(&b, "        Version: 1 (0x0)\n");
+		}
+		else
+		{
+			tb_printf(&b, "        Version: Unknown (%d)\n", csr->version - 1);
+		}
+	}
+	if(!(reqopt & CLU_CERTOPT_NO_SUBJECT))
+	{
+		print_name_line(&b, "Subject", &csr->subject, opt);
+	}
+	if(!(reqopt & CLU_CERTOPT_NO_PUBKEY))
+	{
+		print_public_key(&b, &spki);
+	}
+
+	/* Attributes, finding the extensions among them */
+	if(!(reqopt & CLU_CERTOPT_NO_ATTRIBUTES))
+	{
+		tb_printf(&b, "        Attributes:\n");
+		if(attrs == NULL || attrs == attrs_end)
+		{
+			tb_printf(&b, "            (none)\n");
+		}
+	}
+	p = attrs;
+	while(p != NULL && p < attrs_end)
+	{
+		const unsigned char* attr_end;
+		mbedtls_asn1_buf oid;
+
+		if(mbedtls_asn1_get_tag(&p, attrs_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0)
+		{
+			break;
+		}
+		attr_end = p + len;
+		if(mbedtls_asn1_get_tag(&p, attr_end, &oid.len, MBEDTLS_ASN1_OID) != 0)
+		{
+			break;
+		}
+		oid.p = p;
+		p += oid.len;
+		if(MBEDTLS_OID_CMP_RAW(MBEDTLS_OID_PKCS9_CSR_EXT_REQ, oid.p, oid.len) == 0)
+		{
+			/* SET { Extensions } */
+			if(mbedtls_asn1_get_tag(&p, attr_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET) == 0 &&
+				mbedtls_asn1_get_tag(&p, attr_end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) == 0)
+			{
+				exts = p;
+				exts_end = p + len;
+			}
+		}
+		else if(MBEDTLS_OID_CMP_RAW(OID_MS_EXT_REQ, oid.p, oid.len) != 0 && !(reqopt & CLU_CERTOPT_NO_ATTRIBUTES))
+		{
+			print_attribute(&b, &oid, p, attr_end);
+		}
+		p = (unsigned char*)attr_end;
+	}
+	if(!(reqopt & CLU_CERTOPT_NO_EXTENSIONS))
+	{
+		tb_printf(&b, "            Requested Extensions:\n");
+		if(exts != NULL)
+		{
+			print_ext_list(&b, exts, exts_end, reqopt, 16);
+		}
+	}
+
+	if(!(reqopt & CLU_CERTOPT_NO_SIGDUMP))
+	{
+		print_sig_alg(&b, &csr->sig_oid);
+		tb_printf(&b, "\n    Signature Value:");
+		sig_dump(&b, csr->MBEDTLS_PRIVATE(sig).p, csr->MBEDTLS_PRIVATE(sig).len, 8);
+	}
+
+	if(b.len > 0 && fwrite(b.s, 1, b.len, out) != b.len)
 	{
 		ret = -1;
 	}
