@@ -160,8 +160,10 @@ place to record the next one found.
 - **`x509 -certopt ext_parse` (and `req -reqopt ext_parse`) is refused.** OpenSSL prints an ASN.1 parse
   of each extension it can't decode; `ext_default`, `ext_error` and
   `ext_dump` match OpenSSL.
-- **EasyRSA commands needing utilities we don't have:** `export-p12` (`pkcs12`) and `verify-cert` (`verify`) fail.
-  Gargoyle uses none of them. `easyrsa/03` covers the commands that work.
+- **EasyRSA's exports need utilities we don't have:** `export-p12`
+  (`pkcs12`), `export-p7` (`crl2pkcs7`), `export-p8` (`pkcs8`) and
+  `export-p1` (`rsa`) fail. Gargoyle uses none of them. `easyrsa/03` covers
+  the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.
   Requests are fine: `ca` and `req -in` accept any critical extension.
