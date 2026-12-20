@@ -28,6 +28,7 @@
  */
 
 #include "genpkey.h"
+#include "clu_text.h"
 
 #if defined(MBEDTLS_PK_WRITE_C) && defined(MBEDTLS_FS_IO) && \
     defined(MBEDTLS_ENTROPY_C) && defined(MBEDTLS_CTR_DRBG_C)
@@ -102,9 +103,10 @@ int dev_random_entropy_poll(void *data, unsigned char *output,
     USAGE_DEV_RANDOM																				\
 	"\n\n Output options:\n"																		\
 	"    -out outfile			Output file (default: stdout)\n"														\
-	"    -outform PEM|DER		Output format (DER or PEM)\n"										\
+	"    -outform PEM|DER		Output format (DER or PEM): PEM is PKCS#8, DER the traditional form\n"	\
+	"    -outpubkey outfile		Output file for the public key, in -outform (- for stdout)\n"	\
 	"    -pass val				UNSUPPORTED Output file pass phrase source\n"						\
-	"    -text					Print the private key in text\n"									\
+	"    -text					Print the private key in text, after the key\n"									\
 	"    -*						UNSUPPORTED Cipher to use to encrypt the key\n"						\
 	"\n\n available pkeyopt values (opt:value):\n"													\
 	"    rsa_keygen_bits:bits				Sets bit size of RSA key. Default bits 2048\n"			\
@@ -123,175 +125,110 @@ int genpkey_main(void)
 }
 #else
 
-/* The public point, uncompressed, as fixed-width hex in openssl's layout */
-static int print_ec_pub_text(const mbedtls_ecp_group* grp, const mbedtls_ecp_point* pt)
-{
-	unsigned char bin[MBEDTLS_ECP_MAX_PT_LEN];
-	char hex[2 * MBEDTLS_ECP_MAX_PT_LEN + 1];
-	size_t olen = 0;
-	int ret;
-
-	if((ret = mbedtls_ecp_point_write_binary(grp, pt, MBEDTLS_ECP_PF_UNCOMPRESSED, &olen, bin, sizeof(bin))) != 0)
-	{
-		return ret;
-	}
-	for(size_t i = 0; i < olen; i++)
-	{
-		snprintf(hex + 2 * i, 3, "%02x", bin[i]);
-	}
-	mbedtls_printf("pub:\n\t");
-	print_hex_text(hex, 0);
-	mbedtls_printf("\n");
-	return 0;
-}
-
 static int key_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 {
 	(void)rng;
 	return mbedtls_pk_write_key_der((mbedtls_pk_context*)key, buf, size);
 }
 
-int genpkey_write_key(mbedtls_pk_context *key, int textout, int format, const char *output_file)
+static int pkcs8_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
 {
-    int ret;
-    unsigned char* buf;
-    unsigned char* der;
-    size_t len;
-    // Same armour mbedtls_pk_write_key_pem uses for these DER forms
-    const char* label = (mbedtls_pk_get_type(key) == MBEDTLS_PK_RSA ? "RSA PRIVATE KEY" : "EC PRIVATE KEY");
+	(void)rng;
+	return clu_pk_write_pkcs8_der((mbedtls_pk_context*)key, buf, size);
+}
 
-    if ((ret = clu_encode_der(key_der, key, NULL, &buf, &der, &len)) != 0) {
-        clu_err(ret, "Encoding the private key");
-        return -1;
-    }
-	
-	// To stdout the key comes first, then any text (as openssl orders it)
-	if(output_file == NULL && clu_write_der_blob(NULL, format, label, der, len) != 0)
+static int pub_der(void* key, unsigned char* buf, size_t size, clu_rng* rng)
+{
+	(void)rng;
+	return mbedtls_pk_write_pubkey_der((mbedtls_pk_context*)key, buf, size);
+}
+
+int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const char* output_file)
+{
+	/* As openssl 3: PEM is PKCS#8, DER the traditional form */
+	unsigned char* buf;
+	unsigned char* der;
+	size_t len;
+	FILE* out;
+	int ret;
+
+	if((ret = clu_encode_der((format == FORMAT_PEM ? pkcs8_der : key_der), key, NULL, &buf, &der, &len)) != 0)
 	{
+		clu_err(ret, "Encoding the private key");
+		return -1;
+	}
+	if((out = clu_open_output(output_file)) == NULL)
+	{
+		mbedtls_platform_zeroize(der, len);
 		free(buf);
 		return -1;
 	}
-
-	if(textout)
+	if(format == FORMAT_PEM)
 	{
 		char* pem = NULL;
-		if(format == FORMAT_PEM && output_file != NULL && (ret = clu_pem_encode(label, der, len, &pem)) != 0)
+		if((ret = clu_pem_encode("PRIVATE KEY", der, len, &pem)) == 0)
 		{
-			clu_err(ret, "PEM encoding");
-			free(buf);
-			return -1;
-		}
-		if(pem != NULL)
-		{
-			mbedtls_printf("\n%s\n", pem);
+			ret = (fputs(pem, out) < 0 ? -1 : 0);
+			mbedtls_platform_zeroize(pem, strlen(pem));
 		}
 		free(pem);
-		if(mbedtls_pk_get_type(key) == MBEDTLS_PK_RSA)
-		{
-			mbedtls_mpi N, P, Q, D, E, DP, DQ, QP;
-			mbedtls_mpi_init(&N); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
-			mbedtls_mpi_init(&D); mbedtls_mpi_init(&E); mbedtls_mpi_init(&DP);
-			mbedtls_mpi_init(&DQ); mbedtls_mpi_init(&QP);
-			mbedtls_rsa_context *rsa = mbedtls_pk_rsa(*key);
-
-			if ((ret = mbedtls_rsa_export(rsa, &N, &P, &Q, &D, &E)) != 0 ||
-				(ret = mbedtls_rsa_export_crt(rsa, &DP, &DQ, &QP))      != 0) {
-				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! could not export RSA parameters\n\n");
-				return ret;
-			}
-			
-			mbedtls_printf("Private-Key: (%zd bit, 2 primes)\n",mbedtls_mpi_bitlen(&N));
-			if((ret = print_mpi_hex_text(&N, "modulus")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_inthex_text(&E, "publicExponent")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&D, "privateExponent")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&P, "prime1")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&Q, "prime2")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&DP, "exponent1")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&DQ, "exponent2")) != 0)
-			{
-				return ret;
-			}
-			if((ret = print_mpi_hex_text(&QP, "coefficient")) != 0)
-			{
-				return ret;
-			}
-			
-			mbedtls_mpi_free(&N); mbedtls_mpi_free(&P); mbedtls_mpi_free(&Q);
-			mbedtls_mpi_free(&D); mbedtls_mpi_free(&E); mbedtls_mpi_free(&DP);
-			mbedtls_mpi_free(&DQ); mbedtls_mpi_free(&QP);
-		}
-		else if(mbedtls_pk_get_type(key) == MBEDTLS_PK_ECKEY)
-		{
-			mbedtls_ecp_group grp;
-			mbedtls_mpi d;
-			mbedtls_ecp_point Q;
-			mbedtls_mpi_init(&d);
-			mbedtls_ecp_group_init(&grp);
-			mbedtls_ecp_point_init(&Q);
-			mbedtls_ecp_keypair* ecp = mbedtls_pk_ec(*key);
-			
-			if((ret = mbedtls_ecp_export(ecp, &grp, &d, &Q)) != 0)
-			{
-				mbedtls_mpi_free(&d);
-				return ret;
-			}
-			
-			const mbedtls_ecp_curve_info* curveinfo = mbedtls_ecp_curve_info_from_grp_id(grp.id);
-
-			mbedtls_printf("Private-Key: (%u bit)\n", (unsigned int)(curveinfo->bit_size));
-			if((ret = print_mpi_hex_text(&d, "priv")) != 0)
-			{
-				mbedtls_mpi_free(&d);
-				return ret;
-			}
-			
-			mbedtls_mpi_free(&d);
-			
-			ret = print_ec_pub_text(&grp, &Q);
-			mbedtls_ecp_point_free(&Q);
-			mbedtls_ecp_group_free(&grp);
-			if(ret != 0)
-			{
-				return ret;
-			}
-			mbedtls_printf("ASN1 OID: %s\n", curveinfo->name);
-			// RFC 4492 Appendix A
-			if(strcmp(curveinfo->name, "secp521r1") == 0)
-			{
-				mbedtls_printf("NIST CURVE: %s\n", "P-521");
-			}
-			else if(strcmp(curveinfo->name, "secp384r1") == 0)
-			{
-				mbedtls_printf("NIST CURVE: %s\n", "P-384");
-			}
-			else if(strcmp(curveinfo->name, "secp256r1") == 0)
-			{
-				mbedtls_printf("NIST CURVE: %s\n", "P-256");
-			}
-		}
 	}
+	else
+	{
+		ret = (fwrite(der, 1, len, out) == len ? 0 : -1);
+	}
+	mbedtls_platform_zeroize(der, len);
+	free(buf);
 
-    ret = (output_file != NULL ? clu_write_der_blob(output_file, format, label, der, len) : 0);
-    free(buf);
-    return (ret == 0 ? 0 : -1);
+	/* The text follows the key, in the same output */
+	if(ret == 0 && textout)
+	{
+		ret = clu_pk_print_text(out, key, 1);
+	}
+	if(fflush(out) != 0)
+	{
+		ret = -1;
+	}
+	if(out != stdout && fclose(out) != 0)
+	{
+		ret = -1;
+	}
+	if(ret != 0)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Could not write the key to %s\n", (output_file == NULL ? "stdout" : output_file));
+		return -1;
+	}
+	return 0;
+}
+
+int genpkey_write_pubkey(mbedtls_pk_context* key, int format, const char* path)
+{
+	int ret;
+	FILE* out = (strcmp(path, "-") == 0 ? stdout : fopen(path, "wb"));
+
+	if(out == NULL)
+	{
+		/* openssl's messages */
+		int err = errno;
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "genpkey: Can't open \"%s\" for writing, %s\n", path, strerror(err));
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Error writing to outpubkey: '%s'. Error: %s\n", path, strerror(err));
+		return -1;
+	}
+	unsigned char* buf;
+	unsigned char* der;
+	size_t len;
+	if((ret = clu_encode_der(pub_der, key, NULL, &buf, &der, &len)) != 0)
+	{
+		clu_err(ret, "Encoding the public key");
+		if(out != stdout)
+		{
+			fclose(out);
+		}
+		return -1;
+	}
+	ret = clu_write_der_to(out, (out == stdout ? NULL : path), format, "PUBLIC KEY", der, len);
+	free(buf);
+	return (ret == 0 ? 0 : -1);
 }
 
 typedef struct genpkey_opts {
@@ -508,6 +445,7 @@ int genpkey_main(int argc, char** argv, int argi)
     const char* pers = "genpkey";
 	int text = 0;
 	const char* outfile = NULL;
+	const char* outpubkey = NULL;
 	int output_format = DFL_FORMAT;
 	int algo, rsa_keysize, ec_curve, ec_curve_paramenc;
 	int use_dev_random = DFL_USE_DEV_RANDOM;
@@ -524,6 +462,7 @@ int genpkey_main(int argc, char** argv, int argi)
 		{ "-out",          CLU_OPT_STR,    &outfile,        0, NULL },
 		{ "-outform",      CLU_OPT_FORMAT, &output_format,  0, NULL },
 		{ "-text",         CLU_OPT_FLAG,   &text,           1, NULL },
+		{ "-outpubkey",    CLU_OPT_STR,    &outpubkey,      0, NULL },
 		{ "-usedevrandom", CLU_OPT_FLAG,   &use_dev_random, 1, NULL },
 		{ NULL }
 	};
@@ -595,7 +534,9 @@ int genpkey_main(int argc, char** argv, int argi)
      */
     mbedtlsclu_prio_printf(MBEDTLSCLU_INFO,"  . Writing key to file...");
 
-    if ((ret = genpkey_write_key(&key, text, output_format, outfile)) != 0) {
+    /* As openssl: the public key first; if it can't be written, the private key still is, but we fail */
+    int pub_failed = (outpubkey != NULL && genpkey_write_pubkey(&key, output_format, outpubkey) != 0);
+    if ((ret = genpkey_write_key(&key, text, output_format, outfile)) != 0 || pub_failed) {
         goto exit;
     }
 

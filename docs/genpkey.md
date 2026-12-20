@@ -17,9 +17,10 @@ mbedtls-clu genpkey [options]
 | `-algorithm` | `rsa\|ec` | Public key algorithm — only these two are supported |
 | `-pkeyopt` | `opt:value` | Set an algorithm option — see table below |
 | `-usedevrandom` | | Use `/dev/random` instead of the default entropy source (only available when built with `MBEDTLS_FS_IO`) |
-| `-out` | `outfile` | Output file |
-| `-outform` | `PEM\|DER` | Output format |
-| `-text` | | Print the private key in text form |
+| `-out` | `outfile` | Output file (default stdout) |
+| `-outform` | `PEM\|DER` | Output format. As OpenSSL 3, PEM is PKCS#8 (`PRIVATE KEY`) and DER the traditional form |
+| `-outpubkey` | `outfile` | Also write the public key, in `-outform`, before the private key (`-` for stdout). If it can't be opened, OpenSSL's messages are printed and the private key is still written, but the exit code is 1 (OpenSSL's is 0) |
+| `-text` | | Print the key's components after the key, in the same output, as `openssl pkey -text` (`genpkey/12`) |
 | `-pass` | `val` | **Not supported** — rejected with an error; keys are always written unencrypted |
 | `-*` | | **Not supported** — cipher flags (e.g. `-aes256`) are rejected with an error |
 
@@ -38,6 +39,7 @@ Run `mbedtls-clu genpkey -help` for the full list of accepted curve names.
 ```sh
 mbedtls-clu genpkey -algorithm rsa -pkeyopt rsa_keygen_bits:2048 -out rsa.key.pem
 mbedtls-clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:secp256r1 -out ec.key.pem
+mbedtls-clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:P-256 -out ec.key.pem -outpubkey ec.pub.pem
 ```
 
 ## Known differences/gaps vs OpenSSL

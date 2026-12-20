@@ -96,14 +96,14 @@ place to record the next one found.
 - **Pass phrase sources (`-pass`, `-passin`) support `pass:`, `file:` and
   `env:`**, not OpenSSL's `fd:` or interactive `stdin` — lower value for a
   file-based CLI tool.
-- **With `-out`, `-text` output still goes to stdout.** When `-out` is
-  omitted, `genpkey`, `dhparam`, `req`, `ca` and `crl` write to stdout as
-  OpenSSL does, with `-text` output in OpenSSL's order (`genpkey`: key then
-  text; `dhparam`: text then parameters). But when
-  `-out` is given, OpenSSL writes the `-text` output into that file too,
-  while mbedtls-clu prints it to stdout and writes only the key or
-  parameters to the file. (`req`, `x509` and `crl` write it into the file, as OpenSSL.) The text printers write straight to stdout, so
-  matching this needs them to take an output stream.
+- **`dhparam -text` goes to stdout even with `-out`.** OpenSSL writes it
+  into the `-out` file, ahead of the parameters; every other command does
+  that here too. Its text printer writes straight to stdout.
+- **`dhparam -text` has its own layout**, not OpenSSL's (tabs, uppercase
+  hex, a leading blank line).
+- **`genpkey -outpubkey` to a file that can't be opened exits 1.** OpenSSL
+  prints the same errors and still writes the private key, as we do, but
+  exits 0.
 - **`req -in <csr> -x509` is not supported.** `-in` writes the request
   back out as openssl does (`req/06`), but turning it into a self-signed
   certificate is refused with an error; use `ca` instead.

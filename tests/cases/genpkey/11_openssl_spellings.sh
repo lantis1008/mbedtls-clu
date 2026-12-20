@@ -25,13 +25,12 @@ assert_contains "$LAST_STDERR" "explicit is not supported" "the error should say
 run_clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -out named.pem
 assert_exit_zero "$LAST_EXIT" "ec_param_enc:named_curve should be accepted"
 
-# The -text public point is fixed width, so it matches openssl's even when
-# a coordinate has leading zero bytes (about 1 key in 128 on P-256)
+# The -text values are fixed width, so they match openssl's even when one
+# has leading zero bytes (about 1 key in 128 on P-256)
 i=0
 while [ $i -lt 200 ]; do
     run_clu genpkey -algorithm ec -pkeyopt ec_paramgen_curve:P-256 -out ec$i.pem -text
-    clu_pub=$(sed -n '/^pub:/,/^ASN1 OID/p' "$LAST_STDOUT" | grep -v '^pub:\|^ASN1' | tr -d ' \t\n:')
-    ossl_pub=$(openssl_out pkey -in ec$i.pem -noout -text | sed -n '/^pub:/,/^ASN1 OID/p' | grep -v '^pub:\|^ASN1' | tr -d ' \t\n:')
-    assert_eq "$clu_pub" "$ossl_pub" "the printed public point should match openssl's (key $i)"
+    openssl_out pkey -in ec$i.pem -text > want.txt
+    cmp -s ec$i.pem want.txt || fail "the key and text should be what openssl prints (key $i): $(diff want.txt ec$i.pem | tr '\n' ' ')"
     i=$((i + 1))
 done

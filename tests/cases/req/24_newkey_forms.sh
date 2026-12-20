@@ -13,7 +13,7 @@ same_key() {
 
 run_clu req -new -newkey rsa -keyout rsa.key -subj /CN=rsa -sha256 -out rsa.csr
 assert_exit_zero "$LAST_EXIT" "-newkey rsa should exit 0"
-assert_contains rsa.key "BEGIN RSA PRIVATE KEY" "the key should be written"
+assert_contains rsa.key "BEGIN PRIVATE KEY" "the key should be written, as PKCS#8 like openssl 3"
 case "$(bits rsa.key)" in *"(2048 bit"*) ;; *) fail "-newkey rsa should make a 2048 bit key, got: $(bits rsa.key)" ;; esac
 same_key rsa.key rsa.csr
 

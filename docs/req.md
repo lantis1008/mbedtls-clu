@@ -28,7 +28,7 @@ mbedtls-clu req [options]
 | `-subj` | `val` | Set/override the subject — mbedtls native `type=value,type=value` form, or OpenSSL `/type=value/type=value` slash form (auto-detected) |
 | `-key` | `val` | Existing private key file to sign with |
 | `-newkey` | `val` | Generate a new key: `rsa:<nbits>`, `rsa` (size from `[req] default_bits`, else 2048), or `ec:<paramfile>` (an `openssl ecparam` file, PEM or DER, named curve only) |
-| `-keyout` | `outfile` | File to write the newly-generated private key to (required with `-newkey`) |
+| `-keyout` | `outfile` | File to write the newly-generated private key to (required with `-newkey`), as PKCS#8 (`PRIVATE KEY`), as OpenSSL 3 |
 | `-passin` | `val` | Private key password source (parsed, plumbed through to key parsing) |
 | `-out` | `outfile` | Output file |
 | `-outform` | `PEM\|DER` | Output format |
