@@ -306,19 +306,13 @@ static int conf_parse_value(const clu_conf* conf, const char* section, const cha
 	{
 		if(*p == '"' || *p == '\'')
 		{
+			/* Inside quotes a backslash takes the next character literally */
 			char q = *p++;
-			while(*p != '\0')
+			while(*p != '\0' && *p != q)
 			{
-				if(*p == q)
+				if(*p == '\\' && *++p == '\0')
 				{
-					if(q == '"' && p[1] == '"')
-					{
-						p++;
-					}
-					else
-					{
-						break;
-					}
+					break;
 				}
 				sb_putc(&out, *p++);
 			}
