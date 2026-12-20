@@ -59,6 +59,14 @@ place to record the next one found.
   `-key`/`-keyform`/`-gendelta`/`-badsig` are for writing delta CRLs.
 - **`crl` can't read a CRL with a critical extension** (mbedtls refuses
   it), such as a delta CRL or one with an issuing distribution point.
+- **`verify` has no default trust store**, and lacks `-CApath`/`-CAstore`,
+  `-verify_email`/`-verify_ip`, `-verify_depth`, `-auth_level`, policy
+  checking, `-x509_strict`, `-ignore_critical`, `-check_ss_sig`, delta CRLs and
+  `-crl_download`. `-purpose` takes `sslclient`, `sslserver`, `nssslserver`,
+  `crlsign` and `any` only.
+- **`verify` reports a non-CA issuer, or an exceeded path length, as error 20**
+  ("unable to get local issuer certificate"): mbedtls won't build that chain,
+  where openssl builds it and reports 24 or 25.
 - **`enc` only supports AES (128/192/256-bit) in CBC/CFB(128)/OFB/CTR**,
   not real `openssl enc`'s much larger cipher list (3DES/DES, Camellia,
   ARIA, Blowfish, CAST, ChaCha20, key-wrap ciphers — all out of scope).

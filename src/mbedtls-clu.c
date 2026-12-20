@@ -42,6 +42,7 @@
     "    x509					Certificate display\n"											\
     "    crl					CRL display and verification\n"								\
     "    enc					Symmetric encryption/decryption\n"								\
+    "    verify					Certificate chain verification\n"								\
 	"\n\n Utility options:\n"																	\
 	"    -help					See the help/usage summary for each utility\n"
 
@@ -71,6 +72,7 @@ int main(int argc, char** argv)
 		{ "genpkey", genpkey_main },
 		{ "rand",    rand_main },
 		{ "req",     req_main },
+		{ "verify",  verify_main },
 		{ "x509",    x509_main },
 	};
 	const char* cmd = (argc > 1 ? argv[1] : NULL);

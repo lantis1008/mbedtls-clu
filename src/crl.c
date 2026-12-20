@@ -28,6 +28,7 @@
  */
 
 #include "crl.h"
+#include "clu_x509_ext.h"
 
 
 #define USAGE \
@@ -186,8 +187,6 @@ static int crl_verify(const mbedtls_x509_crl* crl, const char* cafile)
 {
 	mbedtls_x509_crt ca;
 	const mbedtls_x509_crt* cur;
-	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
-	const mbedtls_md_info_t* md = mbedtls_md_info_from_type(crl->MBEDTLS_PRIVATE(sig_md));
 	int ret;
 
 	mbedtls_x509_crt_init(&ca);
@@ -204,13 +203,7 @@ static int crl_verify(const mbedtls_x509_crl* crl, const char* cafile)
 		mbedtls_x509_crt_free(&ca);
 		return -1;
 	}
-	ret = -1;
-	if(md != NULL && mbedtls_md(md, crl->tbs.p, crl->tbs.len, hash) == 0)
-	{
-		ret = mbedtls_pk_verify_ext(crl->MBEDTLS_PRIVATE(sig_pk), crl->MBEDTLS_PRIVATE(sig_opts),
-			(mbedtls_pk_context*)&cur->pk, crl->MBEDTLS_PRIVATE(sig_md), hash, mbedtls_md_get_size(md),
-			crl->MBEDTLS_PRIVATE(sig).p, crl->MBEDTLS_PRIVATE(sig).len);
-	}
+	ret = clu_crl_verify(crl, &cur->pk);
 	mbedtls_x509_crt_free(&ca);
 	if(ret != 0)
 	{

@@ -21,6 +21,7 @@
 
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
+#include "mbedtls/x509_crl.h"
 #include "clu_conf.h"
 #include "x509write_crl.h"
 
@@ -52,6 +53,9 @@ int clu_csr_parse_der(mbedtls_x509_csr* csr, const unsigned char* der, size_t le
 
 /* 0 if the request's signature verifies with its own key, else an mbedtls error code */
 int clu_csr_verify(const mbedtls_x509_csr* csr);
+
+/* 0 if the CRL's signature verifies with key, else an mbedtls error code */
+int clu_crl_verify(const mbedtls_x509_crl* crl, const mbedtls_pk_context* key);
 
 /* copy_extensions value to CLU_EXT_COPY_* (NULL is none). Logs and returns -1 if invalid */
 int clu_ext_copy_parse(const char* value, int* copy);

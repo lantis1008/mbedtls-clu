@@ -26,3 +26,4 @@
 #include "x509.h"
 #include "crl.h"
 #include "enc.h"
+#include "verify.h"

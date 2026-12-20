@@ -21,6 +21,7 @@ utility per page:
 | `req` | [req.md](req.md) | `openssl req` | Generate CSRs and self-signed certificates |
 | `x509` | [x509.md](x509.md) | `openssl x509` | Certificate display (read-only) |
 | `crl` | [crl.md](crl.md) | `openssl crl` | CRL display and signature verification (read-only) |
+| `verify` | [verify.md](verify.md) | `openssl verify` | Certificate chain verification, with CRLs, purpose and hostname |
 | `genpkey` | [genpkey.md](genpkey.md) | `openssl genpkey` | Private key generation (RSA, EC) |
 | `dhparam` | [dhparam.md](dhparam.md) | `openssl dhparam` | Diffie-Hellman parameter generation/validation |
 | `enc` | [enc.md](enc.md) | `openssl enc` | Symmetric file encryption/decryption |

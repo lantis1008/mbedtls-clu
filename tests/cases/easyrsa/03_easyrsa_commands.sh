@@ -2,11 +2,11 @@
 case_workdir_init
 . "$TESTS_DIR/lib/easyrsa.sh"
 
-# EasyRSA commands beyond Gargoyle's: show-*, revoke, renew and show-expire.
+# EasyRSA commands beyond Gargoyle's: verify-cert, show-*, revoke, renew and show-expire.
 # They read certificates back through x509 -subject/-nameopt, -text/-certopt,
 # -serial and -enddate/-dateopt, and show-req through req -text/-reqopt, so
 # their output must match openssl's
-steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire|update-db"
+steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|build-client-full bob nopass|verify-cert bob|show-req alice|show-cert alice|show-cert alice full|show-ca|revoke alice|gen-crl|show-revoke|show-crl|renew server nopass|--days=9999 show-expire|update-db"
 for tool in ossl clu; do
     if [ "$tool" = ossl ]; then bin="$OPENSSL_BIN"; else bin="$MBEDTLS_CLU_BIN"; fi
     easyrsa_init "$tool" "$bin"
@@ -36,7 +36,7 @@ normalise() {
         -e 's/\([0-9a-fA-F][0-9a-fA-F]:\)\{3,\}[0-9a-fA-F]*/HEX/g' \
         -e 's/^\( *\)[0-9a-fA-F:]\{2,\}$/\1HEX/' "$1"
 }
-for step in "show-req alice" "show-cert alice" "show-cert alice full" "show-ca" "show-revoke" "show-crl" "--days=9999 show-expire"; do
+for step in "verify-cert bob" "show-req alice" "show-cert alice" "show-cert alice full" "show-ca" "show-revoke" "show-crl" "--days=9999 show-expire"; do
     tag=$(echo "$step" | tr ' ' '_')
     normalise "ossl.$tag.stdout" > "ossl.$tag.norm"
     normalise "clu.$tag.stdout" > "clu.$tag.norm"
