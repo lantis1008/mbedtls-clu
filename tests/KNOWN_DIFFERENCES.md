@@ -32,9 +32,6 @@ place to record the next one found.
   (`ca/22`).
 - **Config `.include` is not supported.** The directive is warned about
   and skipped; the rest of the file is read as usual.
-- **`ca -extfile` is merged over the config's extensions.** OpenSSL takes
-  the extensions from the file only; mbedtls-clu keeps any config extension
-  the file doesn't set (`ca/13` pins this).
 - **`req -subj` rejects a malformed OpenSSL-style slash segment** (e.g. an
   empty `//` field, or any segment with no `type=` before the next `/` or
   end of string) **instead of silently dropping it and continuing**, which
@@ -111,23 +108,13 @@ place to record the next one found.
   back out as openssl does (`req/06`), but turning it into a self-signed
   certificate is refused with an error; use `ca` instead. `-text` prints
   mbedtls's summary, not openssl's layout.
-- **No default subjectKeyIdentifier/authorityKeyIdentifier.** OpenSSL 3
-  adds both when the extension section doesn't mention them; mbedtls-clu
-  writes only the extensions listed. The comparison tests (`ca/16`,
-  `req/21`) list them explicitly.
 - **Some `subjectAltName` forms are refused**: `email:copy`/`email:move`
   (copy the subject's email address), `dirName:` and `otherName:`. They
   fail with an "unsupported" error rather than being written differently
   (`req/26`). `DNS`, `IP`, `email`, `URI` and `RID` match openssl.
-- **`authorityKeyIdentifier = issuer` writes the key id only.** OpenSSL
-  also adds the issuer name and serial; mbedtls has no API for them.
-  Key identifiers are always non-critical.
 - **`rand 0` is accepted** (empty output; `-hex` prints just the LF),
   where OpenSSL requires a positive count. `K`/`M`/`G`/`T` suffixes on the
   count are not supported.
-- **Extensions are written in a fixed order** (basicConstraints, SKI, AKI,
-  keyUsage, extendedKeyUsage, nsCertType, subjectAltName). OpenSSL follows
-  the config section's order. The values are the same.
 - **Subject text is always read as UTF-8**, as `openssl req -utf8` (which
   EasyRSA always passes) reads it. Without `-utf8`, OpenSSL takes each byte
   of a non-ASCII value as a Latin-1 character, so `Ü` is written
@@ -147,6 +134,11 @@ place to record the next one found.
   certificate policies, ...) prints raw, as OpenSSL prints one it can't
   decode. A SAN `otherName` prints `othername:<unsupported>`; RSA-PSS
   parameters and explicit EC parameters aren't printed.
+- **`ca` needs `index.txt.attr` to exist.** OpenSSL treats a missing one
+  as empty. EasyRSA and Gargoyle always create it.
+- **`enc -S` still writes the `Salted__` header.** OpenSSL 3.5 writes the
+  bare ciphertext when the salt is given with `-S` (the bytes after our
+  header are the same), and expects it that way when decrypting with `-S`.
 - **`x509 -inform` isn't enforced**: PEM and DER are both read whatever it
   says, where OpenSSL refuses the other format.
 - **`x509 -certopt ext_parse` is refused.** OpenSSL prints an ASN.1 parse

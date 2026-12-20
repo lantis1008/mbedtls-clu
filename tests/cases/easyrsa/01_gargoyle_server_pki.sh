@@ -17,12 +17,16 @@ for f in issued/server.crt private/server.key ca.crt private/ca.key dh.pem index
     [ -s "clu/keys/$f" ] || fail "mbedtls-clu run is missing keys/$f, which Gargoyle copies"
 done
 
-# The server certificate carries what openssl's does, including EasyRSA's
-# default subjectAltName (DNS:<commonName>)
-easyrsa_cert_exts ossl/keys/issued/server.crt > ossl.exts
-easyrsa_cert_exts clu/keys/issued/server.crt > clu.exts
+# The CA and server certificates carry the extensions openssl's do, in the
+# same order: EasyRSA's default subjectAltName (DNS:<commonName>), and the
+# authority key identifier with the CA's issuer and serial (issuer:always)
+for crt in ca.crt issued/server.crt; do
+    easyrsa_cert_exts "ossl/keys/$crt" > ossl.exts
+    easyrsa_cert_exts "clu/keys/$crt" > clu.exts
+    cmp -s ossl.exts clu.exts || fail "$crt extensions differ from openssl's: $(diff ossl.exts clu.exts | tr '\n' ' ')"
+done
 grep -q 'DNS:server' ossl.exts || fail "openssl's server certificate should have DNS:server"
-cmp -s ossl.exts clu.exts || fail "server certificate extensions differ from openssl's: $(diff ossl.exts clu.exts | tr '\n' ' ')"
+grep -q 'DirName:/C=??/' ossl.exts || fail "openssl's server certificate AKI should name the CA's issuer"
 
 run_openssl verify -CAfile clu/keys/ca.crt clu/keys/issued/server.crt
 assert_exit_zero "$LAST_EXIT" "the server certificate should verify against the CA"

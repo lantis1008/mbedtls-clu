@@ -28,14 +28,17 @@ typedef struct clu_ext_source {
 	const char* section;
 	const clu_conf* override;
 	const char* override_section;
+	const mbedtls_x509_crt* issuer_crt;	/* the issuing CA's certificate, or NULL when self-signed */
 } clu_ext_source;
 
 /* Non-zero if any supported extension is configured */
 int clu_x509_has_extensions(const clu_ext_source* src);
 
 /*
- * Add the configured extensions to crt; the issuer key must already be set.
- * Logs and returns an mbedtls error code on failure.
+ * Add the configured extensions to crt, in the section's order, then openssl's
+ * default subjectKeyIdentifier and (unless self-signed) authorityKeyIdentifier
+ * if the section doesn't name them. The keys, issuer name and serial must
+ * already be set. Logs and returns an mbedtls error code on failure.
  */
 int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* src);
 

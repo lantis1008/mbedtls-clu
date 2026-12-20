@@ -108,12 +108,24 @@ subjectAltName            = DNS:www.example.com, IP:192.0.2.1
 
 `req` and `ca` share the same extension builder, with openssl's syntax:
 
+Extensions are written as OpenSSL 3.5 writes them (`req/29`, `ca/26`): in the
+section's order, except that a `subjectKeyIdentifier` listed after
+`authorityKeyIdentifier` swaps places with it. A v3 certificate also gets
+`subjectKeyIdentifier = hash` if the section doesn't name one, and, unless
+self-signed, `authorityKeyIdentifier = keyid, issuer`. Keys other than the
+ones below are ignored.
+
 - Each value is a comma-separated list. A leading `critical` marks the
-  extension critical; otherwise it isn't (key identifiers never are).
+  extension critical; otherwise it isn't.
 - `basicConstraints`: `CA:TRUE|FALSE` (also `yes`/`no`), `pathlen:N`.
 - `subjectKeyIdentifier`: `hash` or `none`.
 - `authorityKeyIdentifier`: `keyid`, `issuer` (with optional `:always`) or
-  `none`. Only the key id is written, even for `issuer`.
+  `none`. `keyid` is the issuing CA certificate's own subjectKeyIdentifier
+  (in `req -x509`, a hash of the key); `keyid:always` fails if the CA
+  certificate has none. `issuer` writes the CA certificate's issuer name and
+  serial when there is no key id, `issuer:always` whenever. In a
+  self-signed certificate both are left out unless `:always`. If nothing is
+  left, the extension isn't written.
 - `keyUsage`: `digitalSignature`, `nonRepudiation`, `keyEncipherment`,
   `dataEncipherment`, `keyAgreement`, `keyCertSign`, `cRLSign`,
   `encipherOnly`, `decipherOnly`.
@@ -131,8 +143,7 @@ subjectAltName            = DNS:www.example.com, IP:192.0.2.1
   refused.
 
 Names match case-insensitively. An unknown value is an error, as in
-OpenSSL. Unlike OpenSSL 3, no subjectKeyIdentifier or
-authorityKeyIdentifier is added unless listed.
+OpenSSL.
 
 ## `[ca]` / `[<default_ca>]` sections — read by `ca`
 
@@ -176,8 +187,8 @@ Same tag set as `req`'s `[v3_ext]` above
 command line can supply an additional standalone extensions file
 (`ca -extfile ext.cnf`). As in OpenSSL, its extensions are read from the
 section named by an `extensions` key at the top of the file, or else from
-the keys before any `[section]` header. Unlike OpenSSL, they are merged
-over the config's `x509_extensions` section rather than replacing it.
+the keys before any `[section]` header. As in OpenSSL, they replace the
+config's `x509_extensions` section.
 EasyRSA's `sign-req` passes the certificate type's extensions plus a
 `subjectAltName` this way.
 

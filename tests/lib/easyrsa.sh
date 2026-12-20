@@ -50,12 +50,12 @@ run_easyrsa() {
     return "$LAST_EXIT"
 }
 
-# easyrsa_cert_exts <cert>: the extensions EasyRSA chooses, without key ids.
-# One at a time, as we write extensions in a fixed order (KNOWN_DIFFERENCES.md)
+# easyrsa_cert_exts <cert>: the extensions block of -text, in order, with key
+# ids and serials (which differ between any two runs) masked
 easyrsa_cert_exts() {
-    for ext in basicConstraints keyUsage extendedKeyUsage subjectAltName; do
-        openssl_out x509 -in "$1" -noout -ext "$ext"
-    done
+    openssl_out x509 -in "$1" -noout -text |
+        sed -n '/X509v3 extensions:/,/Signature Algorithm/p' |
+        sed -e 's/\([0-9A-Fa-f][0-9A-Fa-f]:\)\{2,\}[0-9A-Fa-f][0-9A-Fa-f]/HEX/g' -e 's/serial:[0-9A-Fa-f]*$/serial:HEX/'
 }
 
 # easyrsa_steps <dir> <step>...: runs each step (a quoted "command args")

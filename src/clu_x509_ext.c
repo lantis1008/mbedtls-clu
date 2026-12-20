@@ -20,13 +20,15 @@
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/asn1write.h"
+#include "mbedtls/md.h"
 #include "mbedtls/oid.h"
+#include "x509_create.h"
 
 #include <arpa/inet.h>
 
 #define EXT_BAD_INPUT	MBEDTLS_ERR_X509_BAD_INPUT_DATA
 
-/* The extensions we write, in the order we add them */
+/* The extensions we write; they are added in the config section's order */
 static const char* const ext_keys[] = {
 	"basicConstraints", "subjectKeyIdentifier", "authorityKeyIdentifier",
 	"keyUsage", "extendedKeyUsage", "nsCertType", "subjectAltName",
@@ -80,6 +82,13 @@ static const named_oid ext_key_usages[] = {
 	{ NULL, NULL, 0 }
 };
 
+/* What the key identifiers need: the certificate being built and its issuer */
+typedef struct ext_ctx {
+	mbedtls_x509write_cert* crt;
+	const mbedtls_x509_crt* issuer_crt;	/* NULL when self-signed by req */
+	int self_signed;					/* the subject key is the issuer key */
+} ext_ctx;
+
 /* An extension value split on commas, with a leading "critical" removed */
 typedef struct ext_value {
 	const clu_conf* conf;
@@ -91,28 +100,23 @@ typedef struct ext_value {
 	int critical;
 } ext_value;
 
-/* from, if given, is set to the file the value came from */
+/* As openssl, an override (-extfile) replaces the config's section. from, if given, is set to the file used */
+static const clu_conf* ext_file(const clu_ext_source* src, const char** section)
+{
+	*section = (src->override != NULL ? src->override_section : src->section);
+	return (src->override != NULL ? src->override : (src->section != NULL ? src->conf : NULL));
+}
+
 static const char* ext_lookup(const clu_ext_source* src, const char* key, const clu_conf** from)
 {
-	const char* value = NULL;
+	const char* section;
+	const clu_conf* file = ext_file(src, &section);
 
-	if(src->override != NULL)
+	if(from != NULL)
 	{
-		value = clu_conf_get_in(src->override, src->override_section, key);
-		if(from != NULL)
-		{
-			*from = src->override;
-		}
+		*from = file;
 	}
-	if(value == NULL && src->section != NULL)
-	{
-		value = clu_conf_get_in(src->conf, src->section, key);
-		if(from != NULL)
-		{
-			*from = src->conf;
-		}
-	}
-	return value;
+	return (file == NULL ? NULL : clu_conf_get_in(file, section, key));
 }
 
 static int ext_error(const ext_value* v, const char* what, const char* token)
@@ -199,8 +203,9 @@ static int parse_bool(const char* s, int* out)
 	return -1;
 }
 
-static int add_basic_constraints(mbedtls_x509write_cert* crt, const ext_value* v)
+static int add_basic_constraints(const ext_ctx* x, const ext_value* v)
 {
+	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[16];
 	unsigned char* c = buf + sizeof(buf);
 	size_t len = 0;
@@ -249,70 +254,198 @@ static int add_basic_constraints(mbedtls_x509write_cert* crt, const ext_value* v
 		v->critical, c, len);
 }
 
-/* mbedtls always writes key identifiers non-critical, as RFC 5280 requires */
-static int add_subject_key_identifier(mbedtls_x509write_cert* crt, const ext_value* v)
+#if defined(MBEDTLS_MD_CAN_SHA1)
+/* openssl's ossl_x509_pubkey_hash: SHA-1 of the public key's BIT STRING contents */
+static int key_hash(mbedtls_pk_context* key, unsigned char hash[20])
 {
-	int ret = 0;
+	unsigned char buf[MBEDTLS_MPI_MAX_SIZE * 2 + 32];
+	unsigned char* c = buf + sizeof(buf);
+	int len = mbedtls_pk_write_pubkey(&c, buf, key);
 
+	if(len < 0)
+	{
+		return len;
+	}
+	return mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA1), c, (size_t)len, hash);
+}
+#endif
+
+static int keyid_set(mbedtls_x509write_cert* crt, const char* oid, size_t oid_len, int critical,
+	unsigned char* buf, unsigned char* c, size_t len)
+{
+	int ret;
+	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_len(&c, buf, len));
+	MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE));
+	return ext_set(crt, oid, oid_len, critical, c, len);
+}
+
+static int add_subject_key_identifier(const ext_ctx* x, const ext_value* v)
+{
 	if(v->count - v->first != 1 || (strcasecmp(v->tokens[v->first], "hash") != 0 &&
 		strcasecmp(v->tokens[v->first], "none") != 0))
 	{
 		return ext_error(v, "expected hash or none", NULL);
 	}
-	if(strcasecmp(v->tokens[v->first], "hash") == 0)
+	if(strcasecmp(v->tokens[v->first], "none") == 0)
 	{
-#if defined(MBEDTLS_MD_CAN_SHA1)
-		if((ret = mbedtls_x509write_crt_set_subject_key_identifier(crt)) != 0)
-		{
-			clu_err(ret, "Adding the subject key identifier");
-		}
-#else
-		return ext_error(v, "needs SHA-1, which this build lacks", NULL);
-#endif
+		return 0;
 	}
-	return ret;
+#if defined(MBEDTLS_MD_CAN_SHA1)
+	{
+		unsigned char hash[20];
+		unsigned char buf[32];
+		unsigned char* c = buf + sizeof(buf);
+		size_t len = 0;
+		int ret;
+
+		if((ret = key_hash(x->crt->MBEDTLS_PRIVATE(subject_key), hash)) != 0)
+		{
+			clu_err(ret, "Hashing the subject key");
+			return ret;
+		}
+		MBEDTLS_ASN1_CHK_ADD(len, mbedtls_asn1_write_octet_string(&c, buf, hash, sizeof(hash)));
+		return ext_set(x->crt, MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER,
+			MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_KEY_IDENTIFIER), v->critical, c, len);
+	}
+#else
+	(void)x;
+	return ext_error(v, "needs SHA-1, which this build lacks", NULL);
+#endif
 }
 
-/* issuer is accepted, but only the key id is written */
-static int add_authority_key_identifier(mbedtls_x509write_cert* crt, const ext_value* v)
+/*
+ * As openssl's v2i_AUTHORITY_KEYID: keyid is the issuer's own SKI (a hash of the key when
+ * self-signed); issuer adds the issuing certificate's issuer name and serial, when there is
+ * no keyid. Both are left out of a self-signed certificate unless "always". An AKI that
+ * comes out empty isn't written, as openssl drops it
+ */
+static int add_authority_key_identifier(const ext_ctx* x, const ext_value* v)
 {
-	static const char* const known[] = { "keyid", "keyid:always", "issuer", "issuer:always", NULL };
+	int keyid = 0;
+	int issuer = 0;
+	const unsigned char* kid = NULL;
+	size_t kid_len = 0;
+	unsigned char* buf = NULL;
+	unsigned char* c;
+	size_t size;
+	size_t len = 0;
 	int ret = 0;
-	int set = 0;
+#if defined(MBEDTLS_MD_CAN_SHA1)
+	unsigned char hash[20];
+#endif
 
+	if(v->count - v->first == 1 && strcmp(v->tokens[v->first], "none") == 0)
+	{
+		return 0;
+	}
 	for(unsigned long i = v->first; i < v->count; i++)
 	{
-		int k = 0;
-		if(strcasecmp(v->tokens[i], "none") == 0)
+		const char* t = v->tokens[i];
+		if(strcmp(t, "keyid") == 0 || strcmp(t, "keyid:always") == 0)
 		{
-			continue;
+			keyid = (t[5] == ':' ? 2 : 1);
 		}
-		while(known[k] != NULL && strcasecmp(known[k], v->tokens[i]) != 0)
+		else if(strcmp(t, "issuer") == 0 || strcmp(t, "issuer:always") == 0)
 		{
-			k++;
+			issuer = (t[6] == ':' ? 2 : 1);
 		}
-		if(known[k] == NULL)
+		else
 		{
-			return ext_error(v, "unknown value", v->tokens[i]);
+			return ext_error(v, "unknown value", t);
 		}
-		set = 1;
 	}
-	if(set)
+
+	if(keyid == 2 || (keyid == 1 && !x->self_signed))
 	{
-#if defined(MBEDTLS_MD_CAN_SHA1)
-		if((ret = mbedtls_x509write_crt_set_authority_key_identifier(crt)) != 0)
+		if(x->issuer_crt != NULL && x->issuer_crt->subject_key_id.len > 0)
 		{
-			clu_err(ret, "Adding the authority key identifier");
+			kid = x->issuer_crt->subject_key_id.p;
+			kid_len = x->issuer_crt->subject_key_id.len;
 		}
+		else if(x->issuer_crt == NULL)
+		{
+#if defined(MBEDTLS_MD_CAN_SHA1)
+			if((ret = key_hash(x->crt->MBEDTLS_PRIVATE(issuer_key), hash)) != 0)
+			{
+				clu_err(ret, "Hashing the issuer key");
+				return ret;
+			}
+			kid = hash;
+			kid_len = sizeof(hash);
 #else
-		return ext_error(v, "needs SHA-1, which this build lacks", NULL);
+			return ext_error(v, "needs SHA-1, which this build lacks", NULL);
 #endif
+		}
+		if(keyid == 2 && kid == NULL)
+		{
+			return ext_error(v, "unable to get the issuer's key id: its certificate has no subjectKeyIdentifier", NULL);
+		}
 	}
+
+	size = 64 + kid_len + (x->issuer_crt != NULL ? x->issuer_crt->issuer_raw.len : 1024) + MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN;
+	buf = xmalloc(size);
+	c = buf + size;
+	if(issuer == 2 || (issuer == 1 && kid == NULL && !x->self_signed))
+	{
+		size_t part = 0;
+
+		/* [2] the issuing certificate's serial, then [1] GeneralNames { [4] its issuer name } */
+		if(x->issuer_crt != NULL)
+		{
+			MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_raw_buffer(&c, buf, x->issuer_crt->serial.p, x->issuer_crt->serial.len));
+		}
+		else
+		{
+			MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_raw_buffer(&c, buf, x->crt->MBEDTLS_PRIVATE(serial), x->crt->MBEDTLS_PRIVATE(serial_len)));
+			if(part == 0 || (*c & 0x80))
+			{
+				MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_raw_buffer(&c, buf, (const unsigned char*)"", 1));
+			}
+		}
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_len(&c, buf, part));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONTEXT_SPECIFIC | 2));
+		len += part;
+
+		part = 0;
+		if(x->issuer_crt != NULL)
+		{
+			MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_raw_buffer(&c, buf, x->issuer_crt->issuer_raw.p, x->issuer_crt->issuer_raw.len));
+		}
+		else
+		{
+			MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, clu_x509_write_names(&c, buf, x->crt->MBEDTLS_PRIVATE(issuer)));
+		}
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_len(&c, buf, part));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED | 4));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_len(&c, buf, part));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED | 1));
+		len += part;
+	}
+	if(kid != NULL)
+	{
+		size_t part = 0;
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_raw_buffer(&c, buf, kid, kid_len));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_len(&c, buf, part));
+		MBEDTLS_ASN1_CHK_CLEANUP_ADD(part, mbedtls_asn1_write_tag(&c, buf, MBEDTLS_ASN1_CONTEXT_SPECIFIC | 0));
+		len += part;
+	}
+	if(len > 0)
+	{
+		ret = keyid_set(x->crt, MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER,
+			MBEDTLS_OID_SIZE(MBEDTLS_OID_AUTHORITY_KEY_IDENTIFIER), v->critical, buf, c, len);
+	}
+	goto exit;
+
+cleanup:
+	clu_err(ret, "Writing authorityKeyIdentifier");
+exit:
+	free(buf);
 	return ret;
 }
 
-static int add_key_usage(mbedtls_x509write_cert* crt, const ext_value* v)
+static int add_key_usage(const ext_ctx* x, const ext_value* v)
 {
+	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[5];
 	unsigned char ku[2];
 	unsigned char* c = buf + sizeof(buf);
@@ -333,8 +466,9 @@ static int add_key_usage(mbedtls_x509write_cert* crt, const ext_value* v)
 	return ext_set(crt, MBEDTLS_OID_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_KEY_USAGE), v->critical, c, (size_t)ret);
 }
 
-static int add_ns_cert_type(mbedtls_x509write_cert* crt, const ext_value* v)
+static int add_ns_cert_type(const ext_ctx* x, const ext_value* v)
 {
+	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[4];
 	unsigned char* c = buf + sizeof(buf);
 	unsigned char byte;
@@ -354,8 +488,9 @@ static int add_ns_cert_type(mbedtls_x509write_cert* crt, const ext_value* v)
 }
 
 /* Names from the table, or dotted OIDs as openssl allows */
-static int add_ext_key_usage(mbedtls_x509write_cert* crt, const ext_value* v)
+static int add_ext_key_usage(const ext_ctx* x, const ext_value* v)
 {
+	mbedtls_x509write_cert* crt = x->crt;
 	unsigned char buf[512];
 	unsigned char* c = buf + sizeof(buf);
 	size_t len = 0;
@@ -564,8 +699,9 @@ static int san_collect(gen_names* names, const ext_value* v)
 	return ret;
 }
 
-static int add_subject_alt_name(mbedtls_x509write_cert* crt, const ext_value* v)
+static int add_subject_alt_name(const ext_ctx* x, const ext_value* v)
 {
+	mbedtls_x509write_cert* crt = x->crt;
 	gen_names names = { 0 };
 	unsigned char* buf = NULL;
 	unsigned char* c;
@@ -611,11 +747,18 @@ exit:
 	return ret;
 }
 
-typedef int (*ext_adder)(mbedtls_x509write_cert* crt, const ext_value* v);
+typedef int (*ext_adder)(const ext_ctx* x, const ext_value* v);
+
+/* Same order as ext_keys */
+static const ext_adder adders[] = {
+	add_basic_constraints, add_subject_key_identifier, add_authority_key_identifier,
+	add_key_usage, add_ext_key_usage, add_ns_cert_type, add_subject_alt_name,
+};
+#define EXT_COUNT	(sizeof(ext_keys) / sizeof(ext_keys[0]))
 
 int clu_x509_has_extensions(const clu_ext_source* src)
 {
-	for(size_t i = 0; i < sizeof(ext_keys) / sizeof(ext_keys[0]); i++)
+	for(size_t i = 0; i < EXT_COUNT; i++)
 	{
 		if(ext_lookup(src, ext_keys[i], NULL) != NULL)
 		{
@@ -625,33 +768,126 @@ int clu_x509_has_extensions(const clu_ext_source* src)
 	return 0;
 }
 
+static int ext_index(const char* key)
+{
+	for(size_t i = 0; i < EXT_COUNT; i++)
+	{
+		if(strcmp(ext_keys[i], key) == 0)
+		{
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+static int ext_add(const ext_ctx* x, int i, const char* raw, const clu_conf* from)
+{
+	ext_value v;
+	int ret;
+
+	if((ret = ext_split(&v, ext_keys[i], raw)) != 0)
+	{
+		return ret;
+	}
+	v.conf = from;
+	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG, "Adding %s = %s\n", ext_keys[i], raw);
+	ret = adders[i](x, &v);
+	clu_strv_free(v.tokens);
+	return ret;
+}
+
+/* Whether two keys have the same public part */
+static int same_public_key(mbedtls_pk_context* a, mbedtls_pk_context* b)
+{
+	unsigned char ba[MBEDTLS_MPI_MAX_SIZE * 2 + 32];
+	unsigned char bb[MBEDTLS_MPI_MAX_SIZE * 2 + 32];
+	unsigned char* ca = ba + sizeof(ba);
+	unsigned char* cb = bb + sizeof(bb);
+	int la;
+	int lb;
+
+	if(a == b)
+	{
+		return 1;
+	}
+	la = mbedtls_pk_write_pubkey(&ca, ba, a);
+	lb = mbedtls_pk_write_pubkey(&cb, bb, b);
+	return la > 0 && la == lb && memcmp(ca, cb, (size_t)la) == 0;
+}
+
 int clu_x509_add_extensions(mbedtls_x509write_cert* crt, const clu_ext_source* src)
 {
-	/* Same order as ext_keys */
-	static const ext_adder adders[] = {
-		add_basic_constraints, add_subject_key_identifier, add_authority_key_identifier,
-		add_key_usage, add_ext_key_usage, add_ns_cert_type, add_subject_alt_name,
-	};
+	ext_ctx x;
+	int seen[EXT_COUNT] = { 0 };
+	int order[EXT_COUNT];
+	const clu_conf* from[EXT_COUNT];
+	const char* value[EXT_COUNT];
+	int n = 0;
+	int ski = ext_index("subjectKeyIdentifier");
+	int aki = ext_index("authorityKeyIdentifier");
+	int ski_at = -1;
+	int aki_at = -1;
+	const clu_conf* file;
+	const char* section;
+	const char* key;
+	const char* raw;
+	size_t pos;
 	int ret = 0;
 
-	for(size_t i = 0; i < sizeof(ext_keys) / sizeof(ext_keys[0]) && ret == 0; i++)
-	{
-		const clu_conf* from = NULL;
-		const char* raw = ext_lookup(src, ext_keys[i], &from);
-		ext_value v;
+	x.crt = crt;
+	x.issuer_crt = src->issuer_crt;
+	x.self_signed = same_public_key(crt->MBEDTLS_PRIVATE(subject_key), crt->MBEDTLS_PRIVATE(issuer_key));
 
-		if(raw == NULL)
+	/* In the section's order */
+	file = ext_file(src, &section);
+	pos = 0;
+	while(file != NULL && clu_conf_next(file, section, &pos, &key, &raw))
+	{
+		int i = ext_index(key);
+		if(i >= 0 && !seen[i])
 		{
-			continue;
+			seen[i] = 1;
+			order[n] = i;
+			value[n] = raw;
+			from[n] = file;
+			n++;
 		}
-		if((ret = ext_split(&v, ext_keys[i], raw)) != 0)
-		{
-			break;
-		}
-		v.conf = from;
-		mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG, "Adding %s = %s\n", ext_keys[i], raw);
-		ret = adders[i](crt, &v);
-		clu_strv_free(v.tokens);
+	}
+	/* When the config lists the AKI first, openssl swaps it with the SKI */
+	for(int k = 0; k < n; k++)
+	{
+		ski_at = (order[k] == ski ? k : ski_at);
+		aki_at = (order[k] == aki ? k : aki_at);
+	}
+	if(aki_at >= 0 && ski_at > aki_at)
+	{
+		const char* v = value[aki_at];
+		const clu_conf* f = from[aki_at];
+		order[aki_at] = ski;
+		value[aki_at] = value[ski_at];
+		from[aki_at] = from[ski_at];
+		order[ski_at] = aki;
+		value[ski_at] = v;
+		from[ski_at] = f;
+	}
+
+	/* openssl's defaults for a v3 certificate: SKI, then AKI unless self-signed */
+	if(!seen[ski])
+	{
+		order[n] = ski;
+		value[n] = "hash";
+		from[n++] = NULL;
+	}
+	if(!seen[aki] && !x.self_signed)
+	{
+		order[n] = aki;
+		value[n] = "keyid, issuer";
+		from[n++] = NULL;
+	}
+
+	for(int k = 0; k < n && ret == 0; k++)
+	{
+		ret = ext_add(&x, order[k], value[k], from[k]);
 	}
 	return ret;
 }

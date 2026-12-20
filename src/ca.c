@@ -313,6 +313,7 @@ int ca_main(int argc, char** argv, int argi)
 	ext_src.section = ext_section;
 	ext_src.override = extconf;
 	ext_src.override_section = extfile_section;
+	ext_src.issuer_crt = &issuer_crt;
 
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: default_ca %s\n", ca_section);
 	mbedtlsclu_prio_printf(MBEDTLSCLU_DEBUG,"conf: x509_extensions %s\n", ext_section);

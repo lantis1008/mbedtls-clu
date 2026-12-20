@@ -155,10 +155,9 @@ assert_csr_verify_ok() {
     assert_exit_zero "$LAST_EXIT" "$msg"
 }
 
-# ext_summary <cert.pem> [nocrit] - one sorted "Name[ critical]: values" line
-# per X.509v3 extension, for comparing tools. AKI issuer name/serial lines
-# and the "keyid:" prefix are dropped (mbedtls-clu writes the key id only).
-# nocrit drops the critical markers too.
+# ext_summary <cert.pem> [nocrit] - one "Name[ critical]: values" line per
+# X.509v3 extension, in the certificate's order, for comparing tools.
+# nocrit drops the critical markers.
 ext_summary() {
     openssl_out x509 -in "$1" -noout -text | awk -v nocrit="$2" '
         /X509v3 extensions:/ { on = 1; next }
@@ -172,11 +171,9 @@ ext_summary() {
         }
         /^                / {
             sub(/^ +/, ""); sub(/ +$/, "")
-            if ($0 ~ /^(DirName|serial):/) next
-            sub(/^keyid:/, "")
             cur = cur " " $0
         }
-        END { if (cur != "") print cur }' | sort
+        END { if (cur != "") print cur }'
 }
 
 # ca_db_init - sets up a fresh OpenSSL-style CA directory (index.txt,

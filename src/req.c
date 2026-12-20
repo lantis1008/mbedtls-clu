@@ -625,7 +625,7 @@ int req_main(int argc, char** argv, int argi)
 	clu_conf* conf = NULL;
 	const char* conffile;
 	const char* dn_section;
-	clu_ext_source ext_src = { NULL, NULL, NULL, NULL };
+	clu_ext_source ext_src = { NULL, NULL, NULL, NULL, NULL };
 
 	mbedtls_x509write_csr_init(&req);
 	mbedtls_x509write_crt_init(&crt);

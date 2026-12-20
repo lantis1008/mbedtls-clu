@@ -37,11 +37,14 @@ assert_exit_zero "$LAST_EXIT" "default_days should keep the cert valid for 9 day
 run_openssl x509 -in signed.pem -noout -checkend $((11 * 86400))
 assert_exit_nonzero "$LAST_EXIT" "default_days should expire the cert within 11 days"
 
-# -extfile values override the config's extension section
+# -extfile replaces the config's extension section, as in openssl
 printf '%s\n' 'keyUsage = critical,keyEncipherment' > ext.cnf
 run_clu ca -config syntax.cnf -extfile ext.cnf -in "$csr" -out ext.pem
 assert_exit_zero "$LAST_EXIT" "ca -extfile should exit 0"
 openssl_out x509 -in ext.pem -noout -text > ext.txt
 assert_contains ext.txt "Key Encipherment" "-extfile keyUsage should apply"
 grep -q "Digital Signature" ext.txt && fail "-extfile keyUsage should replace the config's"
-assert_contains ext.txt "TLS Web Server Authentication" "config extensions not in -extfile should remain"
+# (ca/25 compares -extfile output with openssl's)
+if grep -q "TLS Web Server Authentication" ext.txt; then
+    fail "config extensions not in -extfile should not be written"
+fi

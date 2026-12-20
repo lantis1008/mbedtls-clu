@@ -25,10 +25,9 @@ unset IFS
 easyrsa_assert_steps "$@"
 
 # Output, but for what differs between any two runs: paths, times, the CA's
-# random serial and key material. Extensions are left out: we write them in a
-# fixed order and the AKI without issuer and serial (KNOWN_DIFFERENCES.md)
+# random serial and key material
 normalise() {
-    sed -e '/X509v3 extensions:/,/^ \{0,11\}[^ ]/{/X509v3 extensions:/d;/^ \{12\}/d;}' \
+    sed -e 's/serial:[0-9A-Fa-f]\{2\}$/serial:HEX/' \
         -e "s#$WORKDIR/[a-z]*/#DIR/#g" \
         -e 's/[A-Z][a-z][a-z] [ 0-9][0-9] [0-9:]\{8\} [0-9]\{4\} GMT/DATE/g' \
         -e 's/[0-9]\{4\}-[0-9][0-9]-[0-9][0-9] [0-9:]\{8\}Z/DATE/g' \
