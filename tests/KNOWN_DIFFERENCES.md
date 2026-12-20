@@ -128,9 +128,14 @@ place to record the next one found.
 - **Extensions are written in a fixed order** (basicConstraints, SKI, AKI,
   keyUsage, extendedKeyUsage, nsCertType, subjectAltName). OpenSSL follows
   the config section's order. The values are the same.
-- **`req` writes a subject from the config's `*_default` values in a fixed
-  order** (CN, emailAddress, O, OU, L, ST, C); OpenSSL follows the
-  section's order, e.g. EasyRSA's C, ST, L, O, OU, CN, emailAddress.
+- **Subject text is always read as UTF-8**, as `openssl req -utf8` (which
+  EasyRSA always passes) reads it. Without `-utf8`, OpenSSL takes each byte
+  of a non-ASCII value as a Latin-1 character, so `Ü` is written
+  double-encoded; we write it as given.
+- **A subject value over 256 bytes is refused** (`MBEDTLS_X509_MAX_DN_NAME_SIZE`),
+  from `-subj` or the config. OpenSSL limits most attributes to 64 or 128
+  characters anyway, but takes longer values for those it doesn't bound,
+  such as `givenName` or `DC`.
 - **`-nameopt` knows openssl's usual attribute names** (the X.520 ones,
   emailAddress, DC, UID, jurisdiction*); any other attribute prints as a
   dotted OID, where OpenSSL may know its name.

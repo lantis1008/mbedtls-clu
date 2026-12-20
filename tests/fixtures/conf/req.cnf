@@ -6,12 +6,19 @@ x509_extensions = v3_ext
 default_md = sha256
 
 [req_distinguished_name]
+countryName = Country Name (2 letter code)
 countryName_default = GB
+stateOrProvinceName = State or Province Name
 stateOrProvinceName_default = Test State
+localityName = Locality Name
 localityName_default = Test City
+0.organizationName = Organization Name
 0.organizationName_default = mbedtls-clu Tests
+organizationalUnitName = Organizational Unit Name
 organizationalUnitName_default = QA
+commonName = Common Name
 commonName_default = conf-test.example.com
+emailAddress = Email Address
 emailAddress_default = qa@example.com
 
 [v3_ext]

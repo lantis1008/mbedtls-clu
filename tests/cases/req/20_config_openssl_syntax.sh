@@ -52,7 +52,7 @@ check_md env.cnf sha384WithRSAEncryption '$ENV::var should read the environment'
 
 # A value containing "=" is kept whole
 printf '%s\n' '[req]' 'distinguished_name = dn' 'default_md = sha256' \
-    '[dn]' 'commonName_default = a=b.example.com' > equals.cnf
+    '[dn]' 'commonName = CN' 'commonName_default = a=b.example.com' > equals.cnf
 run_clu req -x509 -new -key "$key" -config equals.cnf -out equals.pem
 assert_exit_zero "$LAST_EXIT" "req with an = in a value should exit 0"
 openssl_out x509 -in equals.pem -noout -subject -nameopt oneline > equals.txt

@@ -26,7 +26,9 @@ printf '%s\n' \
     'unknown_key = ignored' \
     '' \
     '[ dn ]' \
+    'commonName = Common Name' \
     'commonName_default = "quoted.example.com"' \
+    'countryName=Country' \
     'countryName_default=GB' > syntax.cnf
 cert_from syntax.cnf
 assert_eq "$(sig_alg)" "sha384WithRSAEncryption" "default_md should be read past padding and tabs"
@@ -36,7 +38,7 @@ assert_contains subject.txt "C = GB" "a key with no spaces around = should be re
 
 # A repeated key: the last one wins
 printf '%s\n' '[req]' 'distinguished_name = dn' 'default_md = sha256' 'default_md = sha512' \
-    '[dn]' 'commonName_default = dup.example.com' > dup.cnf
+    '[dn]' 'commonName = CN' 'commonName_default = dup.example.com' > dup.cnf
 cert_from dup.cnf
 assert_eq "$(sig_alg)" "sha512WithRSAEncryption" "the last of a repeated key should win"
 

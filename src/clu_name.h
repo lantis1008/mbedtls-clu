@@ -46,6 +46,12 @@ int clu_nameopt_multiline(const clu_nameopt* opt);
 /* Non-zero if opt is openssl's compat form */
 int clu_nameopt_compat(const clu_nameopt* opt);
 
+/* An attribute by openssl's short or long name (case-sensitive): its DER OID and the string type openssl writes. 0, or -1 if unknown */
+int clu_name_attr_find(const char* name, const unsigned char** oid, size_t* oid_len, int* tag);
+
+/* Checks a value against openssl's limits for the attribute: its character set and size. 0, or -1 with a reason in err */
+int clu_name_attr_check(const char* name, const char* value, char* err, size_t err_size);
+
 /* The name as openssl's X509_NAME_oneline: /C=GB/O=Org/CN=a+UID=b (newly allocated) */
 char* clu_name_oneline(const mbedtls_x509_name* name);
 

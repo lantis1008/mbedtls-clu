@@ -39,9 +39,9 @@ mbedtls-clu req [options]
 ## Behavior notes
 
 - **`-batch`/`-utf8`/`-nodes`/`-noenc` are no-ops.** mbedtls-clu never runs
-  interactively (batch is always on), doesn't support UTF-8-specific string
-  types, and never encrypts private keys — these flags exist purely so
-  OpenSSL-style invocations don't fail to parse.
+  interactively (batch is always on), always reads subject text as UTF-8
+  (as `-utf8` asks), and never encrypts private keys — these flags exist
+  purely so OpenSSL-style invocations don't fail to parse.
 - **`-key` and `-newkey` are mutually exclusive**; supplying both is a
   usage error.
 - **Digest selection**: pass `-<digest-name>` directly (e.g. `-sha256`),
@@ -57,7 +57,11 @@ mbedtls-clu req [options]
 
 When `-config` is given, `req` reads `[req]`'s `distinguished_name` and
 `x509_extensions` tags (the latter only applied when `-x509` is set) — full
-tag reference in [config-files.md](config-files.md).
+tag reference in [config-files.md](config-files.md). Without `-subj`, the
+subject comes from the `distinguished_name` section exactly as `openssl req
+-batch -utf8` builds it: the section's field order, `_value`/`_default`,
+`_min`/`_max`, `prompt = no`, and openssl's limits and string types per
+attribute (`req/28`).
 
 ## Output
 

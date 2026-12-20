@@ -258,36 +258,189 @@ exit:
 	return ret;
 }
 
-/* A subject string from the config's distinguished_name *_default values, or NULL */
-static char* req_subject_from_conf(const clu_conf* conf, const char* dn_section)
+static int ends_with(const char* s, const char* suffix)
 {
-	static const char* const dn_defaults[][2] = {
-		{ "emailAddress_default", "emailAddress" },
-		{ "0.organizationName_default", "O" },
-		{ "organizationalUnitName_default", "OU" },
-		{ "localityName_default", "L" },
-		{ "stateOrProvinceName_default", "ST" },
-		{ "countryName_default", "C" },
-	};
-	const char* cn = (dn_section == NULL ? NULL : clu_conf_get_in(conf, dn_section, "commonName_default"));
-	char* subject;
+	size_t n = strlen(s);
+	size_t m = strlen(suffix);
+	return n >= m && strcmp(s + n - m, suffix) == 0;
+}
 
-	if(cn == NULL)
+/* A config key's value as a number, or -1 if unset, as openssl's app_conf_try_number */
+static long conf_number(const clu_conf* conf, const char* section, const char* key, const char* suffix)
+{
+	char* name = clu_strcat(2, key, suffix);
+	const char* v = clu_conf_get(conf, section, name);
+	free(name);
+	return (v == NULL ? -1 : strtol(v, NULL, 10));
+}
+
+/* Appends type=value as "<dotted OID>=#<DER>", so the string type and every byte are exact */
+static int subject_append(char** subject, const char* type, const char* value)
+{
+	const unsigned char* oid_p;
+	size_t oid_len;
+	int tag;
+	mbedtls_asn1_buf oid;
+	char dotted[128];
+	size_t len = strlen(value);
+	char* hex;
+	size_t h = 0;
+
+	if(clu_name_attr_find(type, &oid_p, &oid_len, &tag) != 0)
 	{
-		return NULL;
+		return -1;
 	}
-	subject = clu_strcat(2, "CN=", cn);
-	for(size_t i = 0; i < sizeof(dn_defaults) / sizeof(dn_defaults[0]); i++)
+	oid.tag = MBEDTLS_ASN1_OID;
+	oid.p = (unsigned char*)oid_p;
+	oid.len = oid_len;
+	if(mbedtls_oid_get_numeric_string(dotted, sizeof(dotted), &oid) < 0)
 	{
-		const char* value = clu_conf_get_in(conf, dn_section, dn_defaults[i][0]);
-		if(value != NULL)
+		return -1;
+	}
+	hex = xmalloc(2 * (len + 4) + 1);
+	h += (size_t)sprintf(hex + h, "%02X", (unsigned int)tag);
+	if(len < 0x80)
+	{
+		h += (size_t)sprintf(hex + h, "%02X", (unsigned int)len);
+	}
+	else if(len < 0x100)
+	{
+		h += (size_t)sprintf(hex + h, "81%02X", (unsigned int)len);
+	}
+	else
+	{
+		h += (size_t)sprintf(hex + h, "82%04X", (unsigned int)len);
+	}
+	for(size_t i = 0; i < len; i++)
+	{
+		h += (size_t)sprintf(hex + h, "%02X", (unsigned char)value[i]);
+	}
+	clu_strappend(subject, (*subject == NULL ? "" : ","), dotted);
+	clu_strappend(subject, "=#", hex);
+	free(hex);
+	return 0;
+}
+
+/*
+ * The subject from the config's distinguished_name section, as openssl -batch builds it:
+ * each field in the section's order, from <field>_value or <field>_default, checked against
+ * <field>_min/_max; with prompt = no, the keys are the fields. 0, or -1 (logged)
+ */
+static int req_subject_from_conf(const clu_conf* conf, const char* dn_section, char** subject)
+{
+	const char* prompt = clu_conf_get(conf, "req", "prompt");
+	int no_prompt = (prompt != NULL && strcmp(prompt, "no") == 0);
+	const char* key;
+	const char* value;
+	size_t pos = 0;
+	int merged = 0;
+	char err[64] = "invalid value";
+
+	*subject = NULL;
+	if(dn_section == NULL)
+	{
+		return 0;
+	}
+	while(clu_conf_next(conf, dn_section, &pos, &key, &value))
+	{
+		const char* type = key;
+		const char* field;
+
+		if(!no_prompt && (ends_with(key, "_min") || ends_with(key, "_max") ||
+			ends_with(key, "_default") || ends_with(key, "_value")))
 		{
-			char* rdn = clu_strcat(3, ",", dn_defaults[i][1], "=");
-			clu_strappend(&subject, rdn, value);
-			free(rdn);
+			continue;
+		}
+		/* A leading "0." (or "0:", "0,") lets a type repeat */
+		for(const char* c = key; *c != '\0'; c++)
+		{
+			if(*c == ':' || *c == ',' || *c == '.')
+			{
+				if(c[1] != '\0')
+				{
+					type = c + 1;
+				}
+				break;
+			}
+		}
+		/* With prompt = no, "+" joins the previous RDN, which mbedtls can't write */
+		if(no_prompt && *type == '+')
+		{
+			type++;
+			merged = 1;
+		}
+
+		if(no_prompt)
+		{
+			field = value;
+		}
+		else
+		{
+			const unsigned char* oid;
+			size_t oid_len;
+			int tag;
+			char* name;
+			long n_min;
+			long n_max;
+			size_t len;
+
+			/* Prompts for unknown types are skipped */
+			if(clu_name_attr_find(type, &oid, &oid_len, &tag) != 0)
+			{
+				continue;
+			}
+			name = clu_strcat(2, key, "_value");
+			field = clu_conf_get(conf, dn_section, name);
+			free(name);
+			if(field != NULL && strcmp(field, ".") == 0)
+			{
+				continue;
+			}
+			if(field == NULL || *field == '\0')
+			{
+				name = clu_strcat(2, key, "_default");
+				field = clu_conf_get(conf, dn_section, name);
+				free(name);
+			}
+			if(field == NULL || *field == '\0')
+			{
+				continue;
+			}
+			len = strlen(field);
+			n_min = conf_number(conf, dn_section, key, "_min");
+			n_max = conf_number(conf, dn_section, key, "_max");
+			if(n_min > 0 && len < (size_t)n_min)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: %s: String too short, must be at least %ld bytes long\n", key, n_min);
+				goto fail;
+			}
+			if(n_max >= 0 && len > (size_t)n_max)
+			{
+				mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: %s: String too long, must be at most %ld bytes long\n", key, n_max);
+				goto fail;
+			}
+		}
+		if(clu_name_attr_check(type, field, err, sizeof(err)) != 0 || subject_append(subject, type, field) != 0)
+		{
+			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: %s in [%s]: %s\n", key, dn_section, err);
+			goto fail;
 		}
 	}
-	return subject;
+	if(*subject == NULL)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No objects specified in config file\n");
+		return -1;
+	}
+	if(merged)
+	{
+		mbedtlsclu_prio_printf(MBEDTLSCLU_WARNING, "Multi-valued RDN written as separate RDNs\n");
+	}
+	return 0;
+
+fail:
+	free(*subject);
+	*subject = NULL;
+	return -1;
 }
 
 /* The digest named on the command line or in the config, else SHA256 */
@@ -590,9 +743,9 @@ int req_main(int argc, char** argv, int argi)
 	ext_src.section = clu_conf_get_section(conf, "req", "x509_extensions");
 	// Looked up even with -subj, so a missing section is warned about as in openssl
 	dn_section = clu_conf_get_section(conf, "req", "distinguished_name");
-	if(subject_name == NULL)
+	if(subject_name == NULL && req_subject_from_conf(conf, dn_section, &subject_name) != 0)
 	{
-		subject_name = req_subject_from_conf(conf, dn_section);
+		goto exit;
 	}
 	if(key_filein == NULL && newkey_optsin == NULL)
 	{
@@ -614,7 +767,7 @@ int req_main(int argc, char** argv, int argi)
 	}
 	if(subject_name == NULL)
 	{
-		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No subject: use -subj, or set commonName_default in the config\n");
+		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "req: No subject: use -subj, or set distinguished_name in the config\n");
 		goto exit;
 	}
 	if(newkey_optsin != NULL && noout)

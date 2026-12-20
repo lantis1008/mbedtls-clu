@@ -42,26 +42,56 @@ honored as a fallback — `MBEDTLS_CONF` wins if both are set. Command-line
 
 ```ini
 [req]
-distinguished_name = req_distinguished_name   # tag naming the DN defaults section
+distinguished_name = req_distinguished_name   # tag naming the DN section
+prompt             = yes                      # "no": the DN section's keys are the subject
 x509_extensions     = v3_ext                  # tag naming the extensions section (only under -x509)
 default_md           = sha256                 # digest, if no -<digest> flag given on the CLI
 default_bits          = 2048                  # -newkey rsa with no size
 default_keyfile        = key.pem              # (parsed; see req.md for current effect)
 ```
 
-### DN defaults section (named by `distinguished_name`)
+### DN section (named by `distinguished_name`)
+
+Without `-subj`, `req` builds the subject from this section as `openssl req
+-batch` does. Each field is a key naming an attribute (its value is the
+prompt text, unused); the subject takes the fields in the section's order,
+each from `<field>_value` or else `<field>_default`. A field with neither,
+or whose `_value` is `.`, is left out, as is a field whose name isn't an
+attribute openssl knows (names are case-sensitive). A `N.` prefix lets an
+attribute repeat. `<field>_min`/`_max` bound the length, on top of
+openssl's own limits (`C` is 2 characters, `CN`/`O`/`OU` at most 64, ...)
+and string types (`C` and `serialNumber` are PrintableStrings,
+`emailAddress` and `DC` ASCII). `_value`, `_default`, `_min` and `_max`
+also fall back to the default section. No fields at all is an error.
 
 ```ini
 [req_distinguished_name]
+countryName                    = Country Name (2 letter code)
 countryName_default            = GB
-stateOrProvinceName_default    = Test State
-localityName_default           = Test City
+countryName_min                = 2
+countryName_max                = 2
+0.organizationName             = Organization Name
 0.organizationName_default     = mbedtls-clu Tests
+1.organizationName             = Second Organization Name
+1.organizationName_default     = Example Ltd
+organizationalUnitName         = Organizational Unit Name
 organizationalUnitName_default = QA
+commonName                     = Common Name
 commonName_default             = conf-test.example.com
+emailAddress                   = Email Address
 emailAddress_default           = qa@example.com
-serialNumber_default           = 01
 ```
+
+With `prompt = no`, each key is an attribute and its value the field's:
+
+```ini
+[req_distinguished_name]
+C  = GB
+O  = mbedtls-clu Tests
+CN = conf-test.example.com
+```
+
+Values are written as UTF-8, as `openssl req -utf8` writes them.
 
 ### Extensions section (named by `x509_extensions`, `req -x509` only)
 

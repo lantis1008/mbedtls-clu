@@ -140,45 +140,51 @@ typedef struct attr_name {
 	size_t len;
 	const char* sn;
 	const char* ln;
+	int tag;
+	int min;
+	int max;
 } attr_name;
 
-#define ATTR(oid, sn, ln)		{ oid, sizeof(oid) - 1, sn, ln }
+/* tag is the string type openssl writes (with its utf8only mask); min/max its size limits, in characters, -1 for none */
+#define ATTR(oid, sn, ln)						{ oid, sizeof(oid) - 1, sn, ln, MBEDTLS_ASN1_UTF8_STRING, -1, -1 }
+#define ATTR_L(oid, sn, ln, min, max)			{ oid, sizeof(oid) - 1, sn, ln, MBEDTLS_ASN1_UTF8_STRING, min, max }
+#define ATTR_T(oid, sn, ln, tag, min, max)		{ oid, sizeof(oid) - 1, sn, ln, tag, min, max }
 #define OID_JURISDICTION		"\x2B\x06\x01\x04\x01\x82\x37\x3C\x02\x01"
 #define OID_PILOT_ATTR			"\x09\x92\x26\x89\x93\xF2\x2C\x64\x01"
 
 /* openssl's short and long names for the attributes a DN usually holds */
 static const attr_name attr_names[] = {
-	ATTR(MBEDTLS_OID_AT "\x03", "CN", "commonName"),
-	ATTR(MBEDTLS_OID_AT "\x04", "SN", "surname"),
-	ATTR(MBEDTLS_OID_AT "\x05", "serialNumber", "serialNumber"),
-	ATTR(MBEDTLS_OID_AT "\x06", "C", "countryName"),
-	ATTR(MBEDTLS_OID_AT "\x07", "L", "localityName"),
-	ATTR(MBEDTLS_OID_AT "\x08", "ST", "stateOrProvinceName"),
+	ATTR_L(MBEDTLS_OID_AT "\x03", "CN", "commonName", 1, 64),
+	ATTR_L(MBEDTLS_OID_AT "\x04", "SN", "surname", 1, 32768),
+	ATTR_T(MBEDTLS_OID_AT "\x05", "serialNumber", "serialNumber", MBEDTLS_ASN1_PRINTABLE_STRING, 1, 64),
+	ATTR_T(MBEDTLS_OID_AT "\x06", "C", "countryName", MBEDTLS_ASN1_PRINTABLE_STRING, 2, 2),
+	ATTR_L(MBEDTLS_OID_AT "\x07", "L", "localityName", 1, 128),
+	ATTR_L(MBEDTLS_OID_AT "\x08", "ST", "stateOrProvinceName", 1, 128),
 	ATTR(MBEDTLS_OID_AT "\x09", "street", "streetAddress"),
-	ATTR(MBEDTLS_OID_AT "\x0A", "O", "organizationName"),
-	ATTR(MBEDTLS_OID_AT "\x0B", "OU", "organizationalUnitName"),
+	ATTR_L(MBEDTLS_OID_AT "\x0A", "O", "organizationName", 1, 64),
+	ATTR_L(MBEDTLS_OID_AT "\x0B", "OU", "organizationalUnitName", 1, 64),
 	ATTR(MBEDTLS_OID_AT "\x0C", "title", "title"),
 	ATTR(MBEDTLS_OID_AT "\x0D", "description", "description"),
 	ATTR(MBEDTLS_OID_AT "\x0F", "businessCategory", "businessCategory"),
 	ATTR(MBEDTLS_OID_AT "\x10", "postalAddress", "postalAddress"),
 	ATTR(MBEDTLS_OID_AT "\x11", "postalCode", "postalCode"),
-	ATTR(MBEDTLS_OID_AT "\x29", "name", "name"),
-	ATTR(MBEDTLS_OID_AT "\x2A", "GN", "givenName"),
-	ATTR(MBEDTLS_OID_AT "\x2B", "initials", "initials"),
+	ATTR_L(MBEDTLS_OID_AT "\x29", "name", "name", 1, 32768),
+	ATTR_L(MBEDTLS_OID_AT "\x2A", "GN", "givenName", 1, 32768),
+	ATTR_L(MBEDTLS_OID_AT "\x2B", "initials", "initials", 1, 32768),
 	ATTR(MBEDTLS_OID_AT "\x2C", "generationQualifier", "generationQualifier"),
 	ATTR(MBEDTLS_OID_AT "\x2D", "x500UniqueIdentifier", "x500UniqueIdentifier"),
-	ATTR(MBEDTLS_OID_AT "\x2E", "dnQualifier", "dnQualifier"),
+	ATTR_T(MBEDTLS_OID_AT "\x2E", "dnQualifier", "dnQualifier", MBEDTLS_ASN1_PRINTABLE_STRING, -1, -1),
 	ATTR(MBEDTLS_OID_AT "\x41", "pseudonym", "pseudonym"),
 	ATTR(MBEDTLS_OID_AT "\x48", "role", "role"),
 	ATTR(MBEDTLS_OID_AT "\x61", "organizationIdentifier", "organizationIdentifier"),
-	ATTR(MBEDTLS_OID_PKCS9 "\x01", "emailAddress", "emailAddress"),
-	ATTR(MBEDTLS_OID_PKCS9 "\x02", "unstructuredName", "unstructuredName"),
+	ATTR_T(MBEDTLS_OID_PKCS9 "\x01", "emailAddress", "emailAddress", MBEDTLS_ASN1_IA5_STRING, 1, 128),
+	ATTR_L(MBEDTLS_OID_PKCS9 "\x02", "unstructuredName", "unstructuredName", 1, -1),
 	ATTR(OID_PILOT_ATTR "\x01", "UID", "userId"),
-	ATTR(OID_PILOT_ATTR "\x19", "DC", "domainComponent"),
+	ATTR_T(OID_PILOT_ATTR "\x19", "DC", "domainComponent", MBEDTLS_ASN1_IA5_STRING, 1, -1),
 	ATTR(OID_JURISDICTION "\x01", "jurisdictionL", "jurisdictionLocalityName"),
 	ATTR(OID_JURISDICTION "\x02", "jurisdictionST", "jurisdictionStateOrProvinceName"),
-	ATTR(OID_JURISDICTION "\x03", "jurisdictionC", "jurisdictionCountryName"),
-	{ NULL, 0, NULL, NULL }
+	ATTR_T(OID_JURISDICTION "\x03", "jurisdictionC", "jurisdictionCountryName", MBEDTLS_ASN1_PRINTABLE_STRING, 2, 2),
+	{ NULL, 0, NULL, NULL, 0, 0, 0 }
 };
 
 static const attr_name* attr_lookup(const mbedtls_asn1_buf* oid)
@@ -191,6 +197,71 @@ static const attr_name* attr_lookup(const mbedtls_asn1_buf* oid)
 		}
 	}
 	return NULL;
+}
+
+static const attr_name* attr_by_name(const char* name)
+{
+	for(const attr_name* a = attr_names; a->oid != NULL; a++)
+	{
+		if(strcmp(a->sn, name) == 0 || strcmp(a->ln, name) == 0)
+		{
+			return a;
+		}
+	}
+	return NULL;
+}
+
+int clu_name_attr_find(const char* name, const unsigned char** oid, size_t* oid_len, int* tag)
+{
+	const attr_name* a = attr_by_name(name);
+	if(a == NULL)
+	{
+		return -1;
+	}
+	*oid = (const unsigned char*)a->oid;
+	*oid_len = a->len;
+	*tag = a->tag;
+	return 0;
+}
+
+static int printable_char(unsigned char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		(c != '\0' && strchr(" '()+,-./:=?", c) != NULL);
+}
+
+int clu_name_attr_check(const char* name, const char* value, char* err, size_t err_size)
+{
+	const attr_name* a = attr_by_name(name);
+	long chars = 0;
+
+	if(a == NULL)
+	{
+		snprintf(err, err_size, "unknown attribute type");
+		return -1;
+	}
+	for(const unsigned char* c = (const unsigned char*)value; *c != '\0'; c++)
+	{
+		if((a->tag == MBEDTLS_ASN1_PRINTABLE_STRING && !printable_char(*c)) ||
+			(a->tag == MBEDTLS_ASN1_IA5_STRING && *c >= 0x80))
+		{
+			snprintf(err, err_size, "illegal characters");
+			return -1;
+		}
+		/* UTF-8 continuation bytes don't start a character */
+		chars += ((*c & 0xC0) != 0x80);
+	}
+	if(a->min >= 0 && chars < a->min)
+	{
+		snprintf(err, err_size, "string too short (minsize=%d)", a->min);
+		return -1;
+	}
+	if(a->max >= 0 && chars > a->max)
+	{
+		snprintf(err, err_size, "string too long (maxsize=%d)", a->max);
+		return -1;
+	}
+	return 0;
 }
 
 static void attr_numeric(const mbedtls_asn1_buf* oid, char* buf, size_t size)
