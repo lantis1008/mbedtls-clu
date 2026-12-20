@@ -376,6 +376,7 @@ int dhparam_main(int argc, char** argv, int argi)
 
 		if ((fout = fopen(debugoutfile, "wb+")) == NULL) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! Could not create %s\n\n",debugoutfile);
+			free(debugoutfile);
 			goto exit;
 		}
 
@@ -383,11 +384,13 @@ int dhparam_main(int argc, char** argv, int argi)
 			((ret = mbedtls_mpi_write_file("G = ", &G, 16, fout)) != 0)) {
 			mbedtlsclu_prio_printf(MBEDTLSCLU_ERR," failed\n  ! mbedtls_mpi_write_file returned %d\n\n", ret);
 			fclose(fout);
+			free(debugoutfile);
 			goto exit;
 		}
 
 		mbedtlsclu_prio_printf(MBEDTLSCLU_INFO," ok\n\n");
 		fclose(fout);
+		free(debugoutfile);
 		}
 		// END DEBUG PRINT TO FILE
 #endif
