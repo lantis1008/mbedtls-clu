@@ -2,7 +2,6 @@
  *				This utility attempts to be syntax and file-format compatible
  *				with the equivalent openssl utlility: openssl enc -aes-256-cbc
  *				-salt -in /path/to/file -out /path/to/file.enc -k password
- * 			Originally created for the Gargoyle Web Interface
  *
  * 			Created By Michael Gray
  * 			http://www.lantisproject.com

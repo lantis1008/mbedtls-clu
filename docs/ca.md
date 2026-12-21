@@ -21,8 +21,9 @@ and **`-revoke`**.
 | Flag | Argument | Description |
 |---|---|---|
 | `-help` | | Display usage summary |
-| `-batch`, `-utf8` | | Accepted, silently ignored (batch mode is always on; UTF-8-specific handling unsupported) |
+| `-batch`, `-utf8` | | Accepted; batch mode is always on, and names are always read as UTF-8 |
 | `-in` | `infile` | CSR to sign (alternative to trailing positional `certreq`) |
+| `-dateopt` | `rfc_822\|iso_8601` | Accepted, as OpenSSL; only OpenSSL's progress messages use it |
 | `-inform` | `PEM\|DER` | CSR input format; default PEM |
 | `-out` | `outfile` | Output file — signed cert (sign mode) or CRL (`-gencrl`) |
 | `-config` | `infile` | Config file path — see [config-files.md](config-files.md) |

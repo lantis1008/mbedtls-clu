@@ -2,19 +2,19 @@
 case_workdir_init
 . "$TESTS_DIR/lib/easyrsa.sh"
 
-# Gargoyle's OpenVPN server setup (openvpn.sh), run with openssl and with
+# An OpenVPN server's PKI setup, run with openssl and with
 # mbedtls-clu. mbedtls-clu must produce the same usable PKI
 for tool in ossl clu; do
     if [ "$tool" = ossl ]; then bin="$OPENSSL_BIN"; else bin="$MBEDTLS_CLU_BIN"; fi
     easyrsa_init "$tool" "$bin"
-    gargoyle_server "$tool"
+    vpn_server "$tool"
 done
 easyrsa_assert_steps init-pki gen-dh "build-ca nopass" "build-server-full server nopass" gen-crl
 
 LAST_STDERR="clu.build-server-full_server_nopass.stderr"
 LAST_CMD_DESC="easyrsa build-server-full"
 for f in issued/server.crt private/server.key ca.crt private/ca.key dh.pem index.txt index.txt.attr serial crl.pem; do
-    [ -s "clu/keys/$f" ] || fail "mbedtls-clu run is missing keys/$f, which Gargoyle copies"
+    [ -s "clu/keys/$f" ] || fail "mbedtls-clu run is missing keys/$f, which the server keeps"
 done
 
 # The CA and server certificates carry the extensions openssl's do, in the

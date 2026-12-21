@@ -162,7 +162,7 @@ place to record the next one found.
   `ext_dump` match OpenSSL.
 - **EasyRSA's exports need utilities we don't have:** `export-p12`
   (`pkcs12`), `export-p7` (`crl2pkcs7`), `export-p8` (`pkcs8`) and
-  `export-p1` (`rsa`) fail. Gargoyle uses none of them. `easyrsa/03` covers
+  `export-p1` (`rsa`) fail. `easyrsa/03` covers
   the commands that work.
 - **A certificate with an unknown critical extension can't be read**
   (mbedtls refuses it), so `x509` and `ca` reject what OpenSSL would print.

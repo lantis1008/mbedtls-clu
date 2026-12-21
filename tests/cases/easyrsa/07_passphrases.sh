@@ -4,7 +4,7 @@ case_workdir_init
 
 # EasyRSA without nopass (its default): encrypted keys from genpkey and
 # req -newkey, read back by ca, req and pkey with the pass phrases given by
-# --passin/--passout. Gargoyle always passes nopass
+# --passin/--passout. The other cases pass nopass
 ca="--passin=pass:capass"
 steps="init-pki|$ca --passout=pass:capass build-ca|$ca --passout=pass:srvpass build-server-full server|$ca --passout=pass:alicepass build-client-full alice|$ca revoke alice|$ca gen-crl|--passin=pass:srvpass --passout=pass:newpass set-pass server|$ca --passout=pass:bobpass build-client-full bob|$ca renew bob nopass"
 for tool in ossl clu; do

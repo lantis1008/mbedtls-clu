@@ -1,7 +1,6 @@
 /* rand -	Generate random bites
  *				This utility attempts to be syntax compatible with the equivalent
  *				openssl utlility: openssl rand -hex -out [numbytes] etc...
- * 			Originally created for the Gargoyle Web Interface
  *
  * 			Created By Michael Gray
  * 			http://www.lantisproject.com

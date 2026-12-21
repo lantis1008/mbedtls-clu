@@ -54,8 +54,8 @@ their ABI changes, so a binary can't load an incompatible library.
 ## The version
 
 `mbedtls version` prints `MBEDTLSCLU_VERSION` from `src/version.h`. Bump
-it in the commit that is tagged `v<version>`, and set Gargoyle's
-`PKG_VERSION` to match.
+it in the commit that is tagged `v<version>`, and set a package's version
+(OpenWrt's `PKG_VERSION`) to match.
 
 A build from a git checkout (`src/../.git` exists) adds the commit, from
 `git describe --tags --always --dirty`:

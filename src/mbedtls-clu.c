@@ -1,7 +1,6 @@
 /* mbedtls-clu -	Single call binary for interacting with various utilities
  *					This utility attempts to be syntax compatible with the equivalent
  *					openssl utlility: openssl XYZ
- * 			Originally created for the Gargoyle Web Interface
  *
  * 			Created By Michael Gray
  * 			http://www.lantisproject.com

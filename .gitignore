@@ -1,0 +1,8 @@
+# Build output (tests/ has its own .gitignore)
+/src/*.o
+/src/mbedtls-clu
+/src/clu_mbedtls_check.ok
+
+# Editors
+*~
+.*.sw?

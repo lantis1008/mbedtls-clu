@@ -9,7 +9,7 @@
 unset OPENSSL_CONF MBEDTLS_CONF
 
 # easyrsa_init <dir> <ssl binary>: a copy of EasyRSA in <dir>, with the vars
-# Gargoyle's openvpn.sh writes (fixed values for its random ones)
+# of an OpenVPN server's setup
 easyrsa_init() {
     dir="$WORKDIR/$1"
     case "$2" in
@@ -31,7 +31,7 @@ set_var EASYRSA_REQ_ORG "UnknownOrg"
 set_var EASYRSA_REQ_OU "UnknownOrgUnit"
 set_var EASYRSA_CA_EXPIRE 3650
 set_var EASYRSA_CERT_EXPIRE 3650
-set_var EASYRSA_REQ_EMAIL 'gargoyle@example.com'
+set_var EASYRSA_REQ_EMAIL 'vpn@example.com'
 set_var EASYRSA '$dir'
 set_var EASYRSA_PKI '$dir/keys'
 set_var EASYRSA_OPENSSL "$ssl"
@@ -89,15 +89,15 @@ easyrsa_assert_steps() {
     done
 }
 
-# gargoyle_server <dir>: Gargoyle's server PKI setup (openvpn.sh), then the
-# files it keeps in its OpenVPN directory copied to <dir>/state
-gargoyle_server() {
+# vpn_server <dir>: an OpenVPN server's PKI setup, then the files it keeps
+# in its OpenVPN directory copied to <dir>/state
+vpn_server() {
     easyrsa_steps "$1" init-pki gen-dh "build-ca nopass" "build-server-full server nopass" gen-crl
-    gargoyle_keep "$1"
+    vpn_keep "$1"
 }
 
-# gargoyle_keep <dir>: copy the PKI files Gargoyle keeps to <dir>/state
-gargoyle_keep() {
+# vpn_keep <dir>: copy the PKI files the server keeps to <dir>/state
+vpn_keep() {
     k="$WORKDIR/$1/keys"
     s="$WORKDIR/$1/state"
     mkdir -p "$s/clients"
@@ -109,9 +109,8 @@ gargoyle_keep() {
     done
 }
 
-# gargoyle_fresh <dir> [client cert]: as openvpn.sh before each client
-# change, a new EasyRSA tree seeded with the kept state
-gargoyle_fresh() {
+# vpn_fresh <dir> [client cert]: before each client change, a new EasyRSA tree seeded with the kept state
+vpn_fresh() {
     k="$WORKDIR/$1/keys"
     s="$WORKDIR/$1/state"
     rm -rf "$k"

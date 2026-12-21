@@ -14,7 +14,7 @@ toolchain and knows nothing about anything under `tests/`.
 ## Prerequisites
 
 - POSIX `sh` (tested against `dash`; plain `bash` also works)
-- `openssl` (developed against 3.0.13; any 3.x should work)
+- `openssl` 3.5.x (currently checked against 3.5.5). Cases compare output byte for byte and follow 3.5's behaviour, such as its default key identifiers, so older 3.x releases fail some of them
 - A host C compiler (`cc`/`gcc`) and `make`
 - `curl` or `wget`, and `sha256sum` or `shasum` — only needed for the
   one-time mbedtls setup step below
@@ -42,32 +42,30 @@ one-time action. Re-running it after a successful build is a fast no-op.
 ## Optional setup: EasyRSA
 
 The `tests/cases/easyrsa/` cases replay EasyRSA with `EASYRSA_OPENSSL`
-pointing at mbedtls-clu, as Gargoyle's OpenVPN setup does, and compare the
+pointing at mbedtls-clu, as an OpenVPN server's setup would, and compare the
 result with the same run under openssl. They skip until EasyRSA is set up:
 
 ```sh
 sh tests/setup-easyrsa.sh                    # downloads EasyRSA 3.1.7
-sh tests/setup-easyrsa.sh <tarball>          # or use a local copy, e.g. Gargoyle's
-                                             # downloaded/openvpn-gargoyle-easy-rsa-3.1.7.tar.gz
+sh tests/setup-easyrsa.sh <tarball>          # or use a local copy of easy-rsa-3.1.7.tar.gz
 ```
 
-It checks the tarball against the hash in Gargoyle's package Makefile,
-unpacks it into `tests/host-easyrsa/` and applies Gargoyle's
-`200-add_mbedtls_support.patch` (a copy is in `tests/fixtures/easyrsa/`), so
-the script under test is the one Gargoyle ships. `EASYRSA_DIR` can point
+It checks the tarball's hash, unpacks it into `tests/host-easyrsa/` and
+applies `tests/fixtures/easyrsa/200-add_mbedtls_support.patch`, which lets
+EasyRSA recognise mbedtls-clu's `version` output. `EASYRSA_DIR` can point
 the cases at another `easyrsa3` directory instead. `tests/lib/easyrsa.sh`
-holds the helpers: `easyrsa_init` writes Gargoyle's `vars` for either
+holds the helpers: `easyrsa_init` writes an OpenVPN server's `vars` for either
 binary, `run_easyrsa` runs a command, `easyrsa_steps` runs several and keeps
 each one's exit and stderr, and `easyrsa_assert_steps` checks both tools'
-runs exited 0 with no `Unknown option` from us. `gargoyle_server`,
-`gargoyle_keep` and `gargoyle_fresh` replay `openvpn.sh`: its server setup,
-the PKI files it keeps between runs, and the fresh EasyRSA tree it seeds
+runs exited 0 with no `Unknown option` from us. `vpn_server`,
+`vpn_keep` and `vpn_fresh` replay an OpenVPN server that keeps only its
+PKI files between runs: its setup, the files it keeps, and the fresh EasyRSA tree it seeds
 from them for each client change.
 
 | Case | Covers |
 |---|---|
-| `easyrsa/01` | Gargoyle's server PKI: `init-pki`, `gen-dh`, `build-ca`, `build-server-full`, `gen-crl` |
-| `easyrsa/02` | Gargoyle's client changes: adding clients, revoking one, regenerating the CRL |
+| `easyrsa/01` | An OpenVPN server's PKI: `init-pki`, `gen-dh`, `build-ca`, `build-server-full`, `gen-crl` |
+| `easyrsa/02` | Its client changes: adding clients, revoking one, regenerating the CRL |
 | `easyrsa/03` | Other EasyRSA commands: `show-cert`, `show-ca`, `revoke`, `show-revoke`, `show-crl`, `renew`, `show-expire` |
 
 ## Building

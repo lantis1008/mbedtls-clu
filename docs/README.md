@@ -4,8 +4,9 @@ Per-command reference for the `mbedtls-clu` utilities. This documents current
 behavior as implemented — options, inputs/outputs, syntax, and where each
 command differs from (or is a subset of) the equivalent `openssl` command.
 
-For build/test instructions and architecture, see the top-level
-[`README.md`](../README.md) and [`CLAUDE.md`](../CLAUDE.md). For the full,
+For building and installing, see [building.md](building.md); for the
+test suite, [`tests/README.md`](../tests/README.md); for contributing,
+[`CONTRIBUTING.md`](../CONTRIBUTING.md). For the full,
 authoritative list of intentional OpenSSL-compatibility gaps and known bugs
 (the source of truth this documentation summarizes per-command), see
 [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md).
@@ -47,8 +48,6 @@ gaps, the test suite in `tests/`.
   [`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md); consult that
   file for the complete, current list and rationale.
 
-None of these tools default `-out` to stdout the way real OpenSSL does
-(except `enc`, which reads stdin/writes stdout when `-in`/`-out` are
-omitted, matching real `openssl enc`) — see
-[`tests/KNOWN_DIFFERENCES.md`](../tests/KNOWN_DIFFERENCES.md) for the general
-note on this.
+Every command that writes output writes to stdout when `-out` is omitted, as
+OpenSSL does; `enc`, `x509`, `crl` and `pkey` also read stdin when `-in` is
+omitted. Status messages and errors go to stderr.

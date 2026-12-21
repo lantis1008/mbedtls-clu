@@ -8,7 +8,7 @@ case_workdir_init
 # req -text, falling back to DNS:<CN> if it finds none.
 # The requests and certificates must carry the extensions openssl's do.
 # --force-safe-ssl: without it, EasyRSA hands mbedtls (or LibreSSL) a config
-# expanded before sign-req adds copy_extensions (GARGOYLE_FIXES.md)
+# expanded before sign-req adds copy_extensions
 steps="init-pki|build-ca nopass|--subject-alt-name=DNS:alice.example.com,IP:192.0.2.7 gen-req alice nopass|--force-safe-ssl --copy-ext sign-req client alice|--subject-alt-name=DNS:www.example.com gen-req web nopass|--subject-alt-name=DNS:www.example.com sign-req server web|--subject-alt-name=DNS:mail.example.com,DNS:smtp.example.com gen-req mail nopass|sign-req server mail"
 for tool in ossl clu; do
     if [ "$tool" = ossl ]; then bin="$OPENSSL_BIN"; else bin="$MBEDTLS_CLU_BIN"; fi

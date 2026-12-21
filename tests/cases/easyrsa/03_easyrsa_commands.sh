@@ -2,7 +2,7 @@
 case_workdir_init
 . "$TESTS_DIR/lib/easyrsa.sh"
 
-# EasyRSA commands beyond Gargoyle's: verify-cert, set-pass, show-*, revoke, renew and show-expire.
+# EasyRSA commands beyond the server setup's (easyrsa/01, 02): verify-cert, set-pass, show-*, revoke, renew and show-expire.
 # They read certificates back through x509 -subject/-nameopt, -text/-certopt,
 # -serial and -enddate/-dateopt, and show-req through req -text/-reqopt, so
 # their output must match openssl's

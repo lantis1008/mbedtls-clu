@@ -1,21 +1,18 @@
 #!/bin/sh
 # setup-easyrsa.sh - one-time, MANUAL setup step that unpacks EasyRSA for the
-# tests/cases/easyrsa/ cases, patched as Gargoyle ships it.
+# tests/cases/easyrsa/ cases, patched to accept mbedtls-clu.
 #
-# EasyRSA is the main consumer of mbedtls-clu (Gargoyle's OpenVPN setup runs
-# it with EASYRSA_OPENSSL pointing at mbedtls), so the suite replays its
-# commands. The version, URL and checksum below are the ones in Gargoyle's
-# package/openvpn-easy-rsa/Makefile; the patch is Gargoyle's
-# 200-add_mbedtls_support.patch, kept in tests/fixtures/easyrsa/. Its other
-# patch only touches the release build script, which we don't use.
+# EasyRSA is the main consumer of mbedtls-clu (run with EASYRSA_OPENSSL
+# pointing at mbedtls), so the suite replays its commands. The patch,
+# tests/fixtures/easyrsa/200-add_mbedtls_support.patch, lets EasyRSA
+# recognise mbedtls-clu's version string.
 #
 # Like setup-host-mbedtls.sh this is never run automatically, because it may
 # download a file. It touches nothing outside tests/host-easyrsa/.
 #
 # Usage:
 #   sh tests/setup-easyrsa.sh                 # download, verify, unpack, patch
-#   sh tests/setup-easyrsa.sh <tarball>       # use a local copy (e.g. Gargoyle's
-#                                             # downloaded/openvpn-gargoyle-easy-rsa-3.1.7.tar.gz)
+#   sh tests/setup-easyrsa.sh <tarball>       # use a local copy of easy-rsa-3.1.7.tar.gz
 #
 # Requires: curl or wget (to download), sha256sum (or shasum), tar, patch.
 

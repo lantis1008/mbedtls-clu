@@ -1,7 +1,6 @@
 /* genpkey -	Generate Private Keys
  *				This utility attempts to be syntax compatible with the equivalent
  *				openssl utlility: openssl genpkey -algorithm algo -out /path/to/file etc...
- * 			Originally created for the Gargoyle Web Interface
  *
  * 			Created By Michael Gray
  * 			http://www.lantisproject.com

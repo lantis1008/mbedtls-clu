@@ -1,7 +1,6 @@
 /* dhparam -	Generate and output an ASN.1 compliant DH paramter file
  *				This utility attempts to be syntax compatible with the equivalent
  *				openssl utlility: openssl dhparam -out /path/to/file bits
- * 			Originally created for the Gargoyle Web Interface
  *
  * 			Created By Michael Gray
  * 			http://www.lantisproject.com

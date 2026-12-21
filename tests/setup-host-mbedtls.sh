@@ -3,7 +3,7 @@
 # MbedTLS from source for use ONLY by the host test suite in tests/.
 #
 # Why this exists: mbedtls-clu is written against MbedTLS 3.6.x (see
-# ../README.md / ../CLAUDE.md), but distro package managers (e.g. Ubuntu/Debian
+# ../docs/building.md), but distro package managers (e.g. Ubuntu/Debian
 # apt) typically only ship the API-incompatible MbedTLS 2.x line. To run
 # mbedtls-clu on this host next to `openssl` for comparison testing, we need a
 # real 3.6.x build. This script is never invoked automatically by run.sh or

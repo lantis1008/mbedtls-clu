@@ -2,7 +2,7 @@
 case_workdir_init
 . "$TESTS_DIR/lib/easyrsa.sh"
 
-# EasyRSA's default random serials (EASYRSA_RAND_SN=yes; Gargoyle sets no):
+# EasyRSA's default random serials (EASYRSA_RAND_SN=yes; the other cases set no):
 # before signing, it checks each new serial with ca -status for
 # "not present in db"
 steps="init-pki|build-ca nopass|build-server-full server nopass|build-client-full alice nopass|revoke alice|gen-crl|renew server nopass"
