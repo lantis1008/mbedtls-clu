@@ -20,7 +20,7 @@ mbedtls-clu pkey [options]
 | `-inform` | `PEM\|DER` | Input format. Either is read when omitted; once given it is enforced, as OpenSSL |
 | `-passin` | `val` | Pass phrase for an encrypted key: `pass:`, `file:` or `env:`. Encrypted PKCS#8 and legacy encrypted PEM (`Proc-Type: 4,ENCRYPTED`) are read |
 | `-pubin` | | Read a public key (a private key's public part is used too) |
-| `-out` | `outfile` | Where the key, the text and `-check`'s result go (default stdout) |
+| `-out` | `outfile` | Where the key, the text and `-check`'s result go (default stdout). Unless `-pubin` or `-pubout`, a new file is created owner-only (mode 0600), as OpenSSL |
 | `-outform` | `PEM\|DER` | Output format (default PEM) |
 | `-pubout` | | Write the public key (`PUBLIC KEY`) |
 | `-traditional` | | Write a private key as `RSA PRIVATE KEY`/`EC PRIVATE KEY` rather than PKCS#8 `PRIVATE KEY`. DER is always the traditional form, as OpenSSL |

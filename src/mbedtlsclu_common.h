@@ -57,6 +57,7 @@
 #include <errno.h>
 
 #include <unistd.h>
+#include <fcntl.h>
 
 #include "util.h"
 #include "clu_conf.h"
@@ -152,6 +153,10 @@ int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char
 
 /* Open path for writing, or stdout if NULL. Logs and returns NULL on failure */
 FILE* clu_open_output(const char* path);
+/* clu_open_output for anything holding a private key: a new file is created owner-only (0600) */
+FILE* clu_open_output_private(const char* path);
+/* fopen(path, "wb"), owner-only for a new file when private. Doesn't log; errno is set */
+FILE* clu_fopen_out(const char* path, int private);
 /* Write der (PEM-encoded if format is PEM) to f from clu_open_output, then close it */
 int clu_write_der_to(FILE* f, const char* path, int format, const char* label, const unsigned char* der, size_t len);
 /* Write DER as format (FORMAT_DER, or FORMAT_PEM with label) to path, or stdout if NULL. Logs errors */

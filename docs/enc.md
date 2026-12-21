@@ -2,9 +2,8 @@
 
 Equivalent to `openssl enc`. File-format compatible with real OpenSSL —
 files produced by either tool can be decrypted by the other (`Salted__`
-header, both the legacy and `-pbkdf2` key-derivation schemes). Unlike every
-other utility here, `enc` reads stdin / writes stdout when `-in`/`-out` are
-omitted, matching real `openssl enc` (piping is central to how it's used).
+header, both the legacy and `-pbkdf2` key-derivation schemes). It reads stdin
+and writes stdout when `-in`/`-out` are omitted, as `openssl enc` does.
 
 ## Synopsis
 
@@ -43,7 +42,9 @@ mbedtls-clu enc [options]
 
 - **Default (legacy)**: OpenSSL's classic `EVP_BytesToKey`-style KDF from
   `-k`/`-kfile`/`-pass`, salted (`-salt`, default) or not (`-nosalt`),
-  digest selectable via `-md` (default sha256).
+  digest selectable via `-md` (default sha256). It is weak, so, as OpenSSL,
+  each use prints `*** WARNING : deprecated key derivation used.` and
+  `Using -iter or -pbkdf2 would be better.` on stderr.
 - **`-pbkdf2`** (or any `-iter`): `mbedtls_pkcs5_pbkdf2_hmac_ext`, a
   genuinely different code path from the legacy KDF — interoperable with
   `openssl enc -pbkdf2` in both directions.

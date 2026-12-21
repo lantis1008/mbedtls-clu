@@ -287,7 +287,7 @@ int pkey_main(int argc, char** argv, int argi)
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "pkey: Only RSA and EC keys are supported\n");
 		goto exit;
 	}
-	if((out = clu_open_output(outfile)) == NULL)
+	if((out = (pubin || pubout ? clu_open_output(outfile) : clu_open_output_private(outfile))) == NULL)
 	{
 		goto exit;
 	}

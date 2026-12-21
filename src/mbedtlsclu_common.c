@@ -578,15 +578,48 @@ int clu_pem_encode(const char* label, const unsigned char* der, size_t len, char
 	return ret;
 }
 
-FILE* clu_open_output(const char* path)
+FILE* clu_fopen_out(const char* path, int private)
 {
-	FILE* f = (path == NULL ? stdout : fopen(path, "wb"));
+	int fd;
+	FILE* f;
+
+	if(!private)
+	{
+		return fopen(path, "wb");
+	}
+	/* As openssl: a new file is owner-only; an existing one keeps its mode */
+	if((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0)
+	{
+		return NULL;
+	}
+	if((f = fdopen(fd, "wb")) == NULL)
+	{
+		int err = errno;
+		close(fd);
+		errno = err;
+	}
+	return f;
+}
+
+static FILE* open_output(const char* path, int private)
+{
+	FILE* f = (path == NULL ? stdout : clu_fopen_out(path, private));
 
 	if(f == NULL)
 	{
 		mbedtlsclu_prio_printf(MBEDTLSCLU_ERR, "Could not open %s for writing: %s\n", path, strerror(errno));
 	}
 	return f;
+}
+
+FILE* clu_open_output(const char* path)
+{
+	return open_output(path, 0);
+}
+
+FILE* clu_open_output_private(const char* path)
+{
+	return open_output(path, 1);
 }
 
 int clu_write_der_to(FILE* f, const char* path, int format, const char* label, const unsigned char* der, size_t len)

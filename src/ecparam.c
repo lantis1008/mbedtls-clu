@@ -217,7 +217,7 @@ int ecparam_main(int argc, char** argv, int argi)
 		}
 	}
 
-	if((out = (outfile == NULL ? stdout : fopen(outfile, "wb"))) == NULL)
+	if((out = (outfile == NULL ? stdout : clu_fopen_out(outfile, genkey))) == NULL)
 	{
 		fprintf(stderr, "%sCan't open \"%s\" for writing, %s\n", (genkey ? "ecparam: " : ""), outfile, strerror(errno));
 		goto exit;

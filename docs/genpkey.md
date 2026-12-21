@@ -18,7 +18,7 @@ mbedtls-clu genpkey [options]
 | `-pkeyopt` | `opt:value` | Set an algorithm option — see table below |
 | `-paramfile` | `infile` | Make an EC key on the curve in an [`ecparam`](ecparam.md) file (PEM only, as OpenSSL), instead of `-algorithm`; giving both is OpenSSL's `Algorithm already set!` error. The file's curve wins over `ec_paramgen_curve`, and `rsa_keygen_bits` is an error, as OpenSSL (`genpkey/13`). EasyRSA makes its EC keys this way |
 | `-usedevrandom` | | Use `/dev/random` instead of the default entropy source (only available when built with `MBEDTLS_FS_IO`) |
-| `-out` | `outfile` | Output file (default stdout) |
+| `-out` | `outfile` | Output file (default stdout). A new file is created owner-only (mode 0600), as OpenSSL; so is `-outpubkey`'s |
 | `-outform` | `PEM\|DER` | Output format. As OpenSSL 3, PEM is PKCS#8 (`PRIVATE KEY`) and DER the traditional form |
 | `-outpubkey` | `outfile` | Also write the public key, in `-outform`, before the private key (`-` for stdout). If it can't be opened, OpenSSL's messages are printed and the private key is still written, but the exit code is 1 (OpenSSL's is 0) |
 | `-text` | | Print the key's components after the key, in the same output, as `openssl pkey -text` (`genpkey/12`) |

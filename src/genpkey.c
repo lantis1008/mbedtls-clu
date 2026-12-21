@@ -160,7 +160,7 @@ int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const ch
 		clu_err(ret, "Encoding the private key");
 		return -1;
 	}
-	if((out = clu_open_output(output_file)) == NULL)
+	if((out = clu_open_output_private(output_file)) == NULL)
 	{
 		mbedtls_platform_zeroize(der, len);
 		free(buf);
@@ -207,7 +207,7 @@ int genpkey_write_key(mbedtls_pk_context* key, int textout, int format, const ch
 int genpkey_write_pubkey(mbedtls_pk_context* key, int format, const char* path)
 {
 	int ret;
-	FILE* out = (strcmp(path, "-") == 0 ? stdout : fopen(path, "wb"));
+	FILE* out = (strcmp(path, "-") == 0 ? stdout : clu_fopen_out(path, 1));
 
 	if(out == NULL)
 	{

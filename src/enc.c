@@ -213,6 +213,7 @@ static int derive_key_iv(mbedtls_md_type_t md_type, int use_pbkdf2, int iteratio
 	}
 	else
 	{
+		fprintf(stderr, "*** WARNING : deprecated key derivation used.\nUsing -iter or -pbkdf2 would be better.\n");
 		ret = legacy_bytes_to_key(md_type, salt, salt_len,
 			(const unsigned char*) passphrase, strlen(passphrase),
 			keyiv, key_len + iv_len);

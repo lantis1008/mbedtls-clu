@@ -23,7 +23,7 @@ mbedtls-clu ecparam [options]
 | `-name` | `val` | The curve: OpenSSL's short name in any case (`prime256v1`, `secp384r1`, `brainpoolP256r1`), or a NIST name (`P-256`). `secp192r1` and `secp256r1` also work, with OpenSSL's `using curve name … instead of …` message |
 | `-in` | `infile` | Read the parameters instead of `-name`; stdin if neither is given |
 | `-inform` | `PEM\|DER` | Input format (default PEM) |
-| `-out` | `outfile` | Output file for the text, parameters and key (default stdout) |
+| `-out` | `outfile` | Output file for the text, parameters and key (default stdout). With `-genkey`, a new file is created owner-only (mode 0600), as OpenSSL |
 | `-outform` | `PEM\|DER` | Output format (default PEM) |
 | `-text` | | Print the parameters (`EC-Parameters: (256 bit)`, `ASN1 OID`, `NIST CURVE`), first |
 | `-noout` | | Don't write the parameters |
