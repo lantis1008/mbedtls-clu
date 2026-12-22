@@ -927,16 +927,19 @@ int clu_opt_key_cipher(void* ctx, const char* name, const char* value)
 			return 0;
 		}
 	}
+	/* too long to be any cipher's name: refused as unknown below */
+	upper[0] = '\0';
 	if(strlen(n) < sizeof(upper))
 	{
 		snprintf(upper, sizeof(upper), "%s", n);
 		clu_str_upper(upper);
 		info = mbedtls_cipher_info_from_string(upper);
 	}
+	/* strstr on the uppercased copy: musl has no strcasestr without _GNU_SOURCE */
 	if((info != NULL && (mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_GCM ||
 		mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_CCM || mbedtls_cipher_info_get_mode(info) == MBEDTLS_MODE_CHACHAPOLY)) ||
-		strcasestr(n, "-gcm") != NULL || strcasestr(n, "-ccm") != NULL || strcasestr(n, "-ocb") != NULL ||
-		strcasestr(n, "-siv") != NULL || strcasestr(n, "poly1305") != NULL)
+		strstr(upper, "-GCM") != NULL || strstr(upper, "-CCM") != NULL || strstr(upper, "-OCB") != NULL ||
+		strstr(upper, "-SIV") != NULL || strstr(upper, "POLY1305") != NULL)
 	{
 		fprintf(stderr, "%s: AEAD ciphers not supported\n", c->prog);
 		return 1;

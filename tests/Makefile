@@ -18,8 +18,9 @@ HOST_PREFIX:= $(THIS_DIR)host-mbedtls/prefix
 BUILD_DIR  := $(THIS_DIR)build/host
 
 HOST_CC ?= cc
-# The documented minimum: newer compilers default to C23, which is laxer
-HOST_CFLAGS ?= -Os -std=gnu99
+# As strict as OpenWrt: C99 (newer compilers default to the laxer C23), and
+# only X/Open 7 functions, as musl declares by default (glibc declares more)
+HOST_CFLAGS ?= -Os -std=gnu99 -D_XOPEN_SOURCE=700
 
 .PHONY: build test clean realclean check-host-mbedtls
 

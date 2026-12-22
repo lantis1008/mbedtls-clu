@@ -369,7 +369,7 @@ int ca_main(int argc, char** argv, int argi)
 	const char* enddate_in = NULL;
 	const char* daysin = NULL;
 	const char* md_alg_in = NULL;
-	mbedtls_md_type_t md_alg;
+	mbedtls_md_type_t md_alg = MBEDTLS_MD_NONE;
 	const char* md_alg_name = NULL;
 	const char* key_filein = NULL;
 	char* key_passin = NULL;
