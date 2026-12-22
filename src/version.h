@@ -21,7 +21,7 @@
 #define MBEDTLSCLU_VERSION_H
 
 /* Bump in the commit that is tagged v<version>; see docs/building.md */
-#define MBEDTLSCLU_VERSION	"2.0.0"
+#define MBEDTLSCLU_VERSION	"2.0.1"
 
 /* src/Makefile adds the commit to a build from a git checkout */
 #if defined(MBEDTLSCLU_GIT_REV)

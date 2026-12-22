@@ -6,6 +6,15 @@ defaults or exit codes changed in a way a script could notice.
 
 ## Unreleased
 
+## 2.0.1 (2026-12-22)
+
+### Fixed
+
+- Building with musl (OpenWrt) and GCC 14 or later: `strcasestr`, which musl
+  only declares with `_GNU_SOURCE`, was used undeclared. Older compilers only
+  warned, and assumed it returned an `int`, so on 64-bit targets the check
+  that refuses AEAD ciphers (`-aes-256-gcm`, ...) truncated its pointer.
+
 ## 2.0.0 (2026-12-22)
 
 mbedtls-clu now aims to match OpenSSL 3.5's options and output wherever a
