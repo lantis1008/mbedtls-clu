@@ -4,7 +4,9 @@ Notable changes to mbedtls-clu, newest first. Versions follow
 [Semantic Versioning](https://semver.org/): a new major version means output,
 defaults or exit codes changed in a way a script could notice.
 
-## Unreleased (2.0.0)
+## Unreleased
+
+## 2.0.0 (2026-12-22)
 
 mbedtls-clu now aims to match OpenSSL 3.5's options and output wherever a
 script could read them, so EasyRSA 3 runs on it in place of `openssl`. Much
@@ -31,6 +33,9 @@ of what it prints has changed to do that.
 - **Output goes to stdout when `-out` is omitted**, for every command, and
   status messages and errors go to stderr.
 - **`rand` writes raw bytes** by default; `-hex` gives lowercase hex.
+- **Option errors are OpenSSL's**: `<command>: Unknown option: -x` and
+  `Use -help for summary.` on stderr, instead of the usage text. `-help`
+  prints the usage on stdout.
 - **New private key files are owner-only** (mode 0600), as OpenSSL creates
   them: `genpkey`, `req -keyout`, `pkey` and `ecparam -genkey`. They were
   created with the umask's mode, usually world-readable.
@@ -41,13 +46,16 @@ of what it prints has changed to do that.
   subject by the config's `policy`. CRLs are version 1 unless an extension,
   CRL number or revocation reason needs version 2, and there's no default CRL
   lifetime: give `default_crl_days`, `-crldays`, `-crlhours` or `-crlsec`. The
-  serial file ends in LF, not CRLF.
+  serial file ends in LF, not CRLF. `-revoke` refuses a certificate that is
+  already revoked.
 - **Config files are parsed as OpenSSL parses them**: comments, quoting,
   escapes, line continuation, variables and line-numbered errors. `-config`
   takes precedence over `MBEDTLS_CONF`/`OPENSSL_CONF`.
 - **`req`** signs with SHA-256 when no digest is given, builds the subject
   from the config as `openssl req -batch` does, and reads `-newkey ec:` files
   in PEM only.
+- **`genpkey -algorithm EC` needs a curve** (`ec_paramgen_curve`) and
+  refuses explicit curve parameters, as OpenSSL.
 - **Building** needs mbedtls 3.6.x, and the build stops with one clear error
   for any other version or a config without a module it uses. libericstools
   is no longer used (`STATIC_LIBS` is ignored), and `CFLAGS` defaults to `-Os`
@@ -73,6 +81,7 @@ of what it prints has changed to do that.
   `-fingerprint`, PEM/DER output.
 - `crl`: `-crlnumber`, `-fingerprint`, `-nameopt`, `-dateopt`; `-CAfile`
   implies `-verify`.
+- `rand`: `-base64` and `-out`.
 - `genpkey`: `-paramfile`, `-outpubkey`, `rsa_keygen_pubexp`, OpenSSL's curve
   names.
 - `make install` (with `PREFIX`, `DESTDIR` and `BIN_NAME`), and a git
@@ -83,6 +92,8 @@ of what it prints has changed to do that.
 
 - A heap overflow printing an EC public key with `genpkey -text`.
 - Serial number 0 is written as a valid INTEGER.
+- `req -x509`'s random serials are 159 bits, as OpenSSL; 20 random bytes
+  could encode as 21, over RFC 5280's limit.
 - An even RSA public exponent no longer makes key generation hang.
 - `ca` saves its database atomically, and saves it before writing the
   certificate. Two-digit years pivot at 50, and dates from 2050 on are kept.

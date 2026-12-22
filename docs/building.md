@@ -61,10 +61,11 @@ A build from a git checkout (`src/../.git` exists) adds the commit, from
 `git describe --tags --always --dirty`:
 
 ```
-MbedTLS-CLU 1.2.0 (git v1.2.0-66-g92fbc65-dirty) (Library: Mbed TLS 3.6.3)
+MbedTLS-CLU 2.0.0 (git v2.0.0-3-g1a2b3c4-dirty) (Library: Mbed TLS 3.6.3)
 ```
 
-That is 66 commits past `v1.2.0`, at `92fbc65`, with uncommitted changes.
+That is 3 commits past `v2.0.0`, at `1a2b3c4`, with uncommitted changes. A
+build at the tag itself prints `(git v2.0.0)`.
 `mbedtls-clu.c` is then recompiled on every `make`, so the commit is never
 stale. Builds from a tarball, OpenWrt's included, print the version alone;
 an enclosing repository, such as the OpenWrt tree, is never consulted.
