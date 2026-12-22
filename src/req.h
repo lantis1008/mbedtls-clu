@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_REQ_H
+#define MBEDTLSCLU_REQ_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/x509_csr.h"
@@ -26,3 +29,4 @@
 
 int req_main(int argc, char** argv, int argi);
 
+#endif /* MBEDTLSCLU_REQ_H */

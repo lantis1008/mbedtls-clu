@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_DHPARAM_H
+#define MBEDTLSCLU_DHPARAM_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/asn1write.h"
@@ -29,3 +32,5 @@ int dhparam_main(int argc, char** argv, int argi);
 
 int clu_dhm_params_write_der(mbedtls_mpi* G, mbedtls_mpi* P, unsigned char *buf, size_t size);
 int write_dhm_params(mbedtls_mpi* G, mbedtls_mpi* P, int textout, int output_format, const char* output_file);
+
+#endif /* MBEDTLSCLU_DHPARAM_H */

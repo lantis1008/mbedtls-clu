@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_MBEDTLSCLU_H
+#define MBEDTLSCLU_MBEDTLSCLU_H
+
 #include "mbedtlsclu_common.h"
 
 #include "ca.h"
@@ -29,3 +32,5 @@
 #include "enc.h"
 #include "verify.h"
 #include "pkey.h"
+
+#endif /* MBEDTLSCLU_MBEDTLSCLU_H */

@@ -16,6 +16,11 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_ECPARAM_H
+#define MBEDTLSCLU_ECPARAM_H
+
 #include "mbedtlsclu_common.h"
 
 int ecparam_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_ECPARAM_H */

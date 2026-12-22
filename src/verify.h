@@ -16,9 +16,14 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_VERIFY_H
+#define MBEDTLSCLU_VERIFY_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_crl.h"
 
 int verify_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_VERIFY_H */

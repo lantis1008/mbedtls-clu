@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_X509WRITE_CRL_H
+#define MBEDTLSCLU_X509WRITE_CRL_H
+
 #include <mbedtls/build_info.h>
 
 #include "mbedtls/platform.h"
@@ -124,3 +127,5 @@ int clu_x509write_crl_pem(clu_x509write_crl *crl,
                               void *p_rng);
 
 int clu_x509write_crl_add_revoked_cert(clu_x509write_crl *ctx, const char* serial, const char* revocation_time, int reason);
+
+#endif /* MBEDTLSCLU_X509WRITE_CRL_H */

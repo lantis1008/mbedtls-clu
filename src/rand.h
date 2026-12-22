@@ -16,9 +16,14 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_RAND_H
+#define MBEDTLSCLU_RAND_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/base64.h"
 #include "mbedtls/platform_util.h"
 
 int rand_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_RAND_H */

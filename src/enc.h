@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_ENC_H
+#define MBEDTLSCLU_ENC_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/cipher.h"
@@ -24,3 +27,5 @@
 #include "mbedtls/base64.h"
 
 int enc_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_ENC_H */

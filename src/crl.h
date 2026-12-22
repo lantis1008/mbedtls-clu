@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_CRL_H
+#define MBEDTLSCLU_CRL_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/x509_crl.h"
@@ -24,3 +27,5 @@
 #include "mbedtls/pem.h"
 
 int crl_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_CRL_H */

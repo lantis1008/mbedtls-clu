@@ -16,6 +16,11 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_X509_H
+#define MBEDTLSCLU_X509_H
+
 #include "mbedtlsclu_common.h"
 
 int x509_main(int argc, char** argv, int argi);
+
+#endif /* MBEDTLSCLU_X509_H */

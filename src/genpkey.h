@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_GENPKEY_H
+#define MBEDTLSCLU_GENPKEY_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/error.h"
@@ -42,3 +45,5 @@ int genpkey_write_pubkey(mbedtls_pk_context* key, int format, const char* path);
 
 int dev_random_entropy_poll(void *data, unsigned char *output,
                             size_t len, size_t *olen);
+
+#endif /* MBEDTLSCLU_GENPKEY_H */

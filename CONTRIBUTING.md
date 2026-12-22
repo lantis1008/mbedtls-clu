@@ -49,8 +49,10 @@ The suite needs `openssl` 3.5.x on the `PATH`; see
 
 ## Code
 
-- C99 on POSIX, built with `-Wall -Wextra` and no warnings. Follow the
-  surrounding code: tabs, braces on their own line.
+- C99 on POSIX, built with `-Wall -Wextra` and no warnings. `make test`
+  builds with `-std=gnu99`, since newer compilers default to C23, which
+  accepts code older ones (such as OpenWrt's) refuse. Every header has an
+  include guard. Follow the surrounding code: tabs, braces on their own line.
 - Use the shared helpers rather than writing your own: `clu_parse_opts` for
   options, `clu_write_output` for PEM/DER output, `clu_passphrase_read` for
   pass phrases, `xmalloc`/`xstrdup`, and the name and text printers in

@@ -16,6 +16,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef MBEDTLSCLU_CA_H
+#define MBEDTLSCLU_CA_H
+
 #include "mbedtlsclu_common.h"
 
 #include "mbedtls/x509_csr.h"
@@ -31,3 +34,4 @@ int write_crl(clu_x509write_crl *crl, const char *output_file,
                       int (*f_rng)(void *, unsigned char *, size_t),
                       void *p_rng);
 
+#endif /* MBEDTLSCLU_CA_H */

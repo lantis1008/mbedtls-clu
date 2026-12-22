@@ -18,6 +18,8 @@ HOST_PREFIX:= $(THIS_DIR)host-mbedtls/prefix
 BUILD_DIR  := $(THIS_DIR)build/host
 
 HOST_CC ?= cc
+# The documented minimum: newer compilers default to C23, which is laxer
+HOST_CFLAGS ?= -Os -std=gnu99
 
 .PHONY: build test clean realclean check-host-mbedtls
 
@@ -37,6 +39,7 @@ build: check-host-mbedtls
 	$(MAKE) -C "$(SRC_DIR)" clean
 	$(MAKE) -C "$(SRC_DIR)" \
 		CC="$(HOST_CC)" \
+		CFLAGS="$(HOST_CFLAGS)" \
 		CPPFLAGS="-I$(HOST_PREFIX)/include" \
 		LDFLAGS="-L$(HOST_PREFIX)/lib -Wl,-rpath,$(HOST_PREFIX)/lib"
 	mkdir -p "$(BUILD_DIR)"
